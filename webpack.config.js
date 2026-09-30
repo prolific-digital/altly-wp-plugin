@@ -2,6 +2,14 @@ const path = require("path");
 const MiniCssExtractPlugin = require("mini-css-extract-plugin");
 const Dotenv = require("dotenv-webpack");
 const CopyPlugin = require("copy-webpack-plugin");
+const fs = require("fs");
+
+// Production builds read .env (gitignored, optional local override) and fall
+// back to the committed .env.example, so a clean checkout (CI, release) still
+// embeds the public API URLs.
+const prodEnvFile = fs.existsSync(path.resolve(__dirname, ".env"))
+  ? path.resolve(__dirname, ".env")
+  : path.resolve(__dirname, ".env.example");
 
 module.exports = (env, argv) => {
   const isProd = argv.mode === "production";
@@ -48,7 +56,7 @@ module.exports = (env, argv) => {
       }),
       new Dotenv({
         path: isProd
-          ? path.resolve(__dirname, ".env") // Production builds load .env
+          ? prodEnvFile // Production builds load .env, else .env.example
           : path.resolve(__dirname, ".env.local"), // Development loads .env.local
         safe: false,
         allowEmptyValues: true,

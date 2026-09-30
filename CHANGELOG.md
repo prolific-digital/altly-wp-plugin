@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `uninstall.php` removes `altly_license_key`, `altly_default_mode` and the `altly_sync_results_cron` event. Alt text and attachment meta are kept.
 - GPL-2.0 `LICENSE`, this changelog, coding-standards config and CI/release workflows that call the shared Prolific workflows.
 
+### Fixed
+- The build no longer depends on a committed `.env`: it is now gitignored, and production builds fall back to the committed `.env.example` (public API URLs), so CI and release builds embed the right endpoints.
+
 ### Removed
 - The `ALTLY_UPDATE_REPO_URL` constant and `altly_update_repo_url` filter (GitHub update source).
 - The `yarn zip` script and the old release workflow.

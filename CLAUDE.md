@@ -80,8 +80,8 @@ The API host was recently corrected from `api.altly.ai` to **`api.altly.io`**. K
 
 - `altly.php`: `ALTLY_API_VALIDATE_URL = https://api.altly.io/v2/validate` and
   `ALTLY_API_QUEUE_URL = https://api.altly.io/v2/queue`.
-- `.env` (read by the webpack build): `REACT_APP_API_VALIDATE_URL` / `REACT_APP_API_QUEUE_URL`,
-  both on `api.altly.io`.
+- `.env.example` (committed; read by the production webpack build when no gitignored `.env`
+  override exists): `REACT_APP_API_VALIDATE_URL` / `REACT_APP_API_QUEUE_URL`, both on `api.altly.io`.
 
 Note: some cosmetic links still point at the old `altly.ai` domain (the plugin header
 `Author URI`, the logo anchor in Shell.js). Those are marketing links, not API calls — leave
@@ -95,7 +95,7 @@ WordPress runs.** Editing `Shell.js` (or any component) has no effect until you 
 
 ```
 yarn install
-yarn build      # webpack --mode production → writes build/, reads .env
+yarn build      # webpack --mode production → writes build/, reads .env (else .env.example)
 ```
 
 - `build/` is git-ignored and not committed — expect an empty repo to have no `build/` until you
@@ -142,7 +142,7 @@ prerequisites and run steps.
 subagent** (via the Task tool) rather than edited directly, so the load-bearing rules
 above (only the JS `Shell.js handleBulkGenerate` path is live — the PHP `bulk-generate`
 is dead; delivery is pull-only via `altly_write_alt_text` + `altly_sync_results`; rebuild
-with `yarn build` after `src/` edits; keep `altly.php` constants and `.env` `REACT_APP_*`
+with `yarn build` after `src/` edits; keep `altly.php` constants and `.env.example` `REACT_APP_*`
 on `api.altly.io`; `mode` defaults to Instant for backward-compat) are always applied.
 Only trivial one-line or doc edits may bypass it. The subagent and a matching
 `altly-wp-plugin` skill live in `.claude/`.

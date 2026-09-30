@@ -66,5 +66,5 @@ any model call.
   mode, imports one attachment per spec (no alt text), and records their ids in
   `.artifacts/ids.json`.
 - The build is done in **development mode** on purpose: `dotenv-webpack` reads
-  `.env.local` (local API URLs) in dev and the committed `.env` (api.altly.io) in
-  production, so the harness never touches the committed `.env`.
+  `.env.local` (local API URLs) in dev and `.env`, else the committed `.env.example`
+  (api.altly.io), in production, so the harness never touches the production URLs.

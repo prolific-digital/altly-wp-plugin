@@ -92,8 +92,8 @@ async function healthCheck() {
   );
 
   // dotenv-webpack is wired so a DEVELOPMENT build reads .env.local and a
-  // PRODUCTION build reads the committed .env (api.altly.io). We build in dev
-  // mode so the local API URLs get embedded without touching the committed .env.
+  // PRODUCTION build reads .env, else the committed .env.example (api.altly.io). We
+  // build in dev mode so the local API URLs get embedded without touching those.
   console.log("\n== Building plugin (dev mode -> embeds .env.local) ==");
   run("npx", ["webpack", "--mode", "development"]);
 
