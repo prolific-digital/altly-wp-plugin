@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - The build no longer depends on a committed `.env`: it is now gitignored, and production builds fall back to the committed `.env.example` (public API URLs), so CI and release builds embed the right endpoints.
+- The "requires an API license key" admin notice is now translatable and escaped (`wp_kses` allowing only the settings link).
 
 ### Removed
 - The `ALTLY_UPDATE_REPO_URL` constant and `altly_update_repo_url` filter (GitHub update source).

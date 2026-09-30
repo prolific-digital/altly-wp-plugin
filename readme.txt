@@ -44,6 +44,7 @@ Yes, you can clear all alt text via the settings page. It is recommended to back
 * Added: translations load from `languages/`.
 * Added: uninstalling removes the Altly settings and the sync cron event (alt text and attachment meta are kept).
 * Fixed: the build reads the public API URLs from a committed `.env.example` when no local `.env` exists.
+* Fixed: the "requires an API license key" admin notice is translatable and escaped.
 * Removed: the `ALTLY_UPDATE_REPO_URL` constant and `altly_update_repo_url` filter.
 
 = 1.1.1 =

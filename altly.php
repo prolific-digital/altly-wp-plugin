@@ -132,9 +132,17 @@ function altly_admin_notice() {
   if (empty($license_key)) {
     // Updated settings URL: now under Media.
     $settings_url = admin_url('upload.php?page=altly');
-    echo '<div class="notice notice-warning is-dismissible">';
-    echo '<p>Generate Alt Text plugin requires an API license key. Please <a href="' . esc_url($settings_url) . '">enter your API key here</a>.</p>';
-    echo '</div>';
+    printf(
+      '<div class="notice notice-warning is-dismissible"><p>%s</p></div>',
+      wp_kses(
+        sprintf(
+          /* translators: %s: URL of the Altly settings screen (Media > Altly). */
+          __('Generate Alt Text plugin requires an API license key. Please <a href="%s">enter your API key here</a>.', 'altly'),
+          esc_url($settings_url)
+        ),
+        array('a' => array('href' => array()))
+      )
+    );
   }
 }
 add_action('admin_notices', 'altly_admin_notice');
