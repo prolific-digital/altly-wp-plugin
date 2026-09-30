@@ -23,6 +23,10 @@ Download `altly.zip` from a [GitHub release](https://github.com/prolific-digital
 2.  Select and upload the **altly.zip** file, then activate the plugin.
 3.  Enter your Altly API key under **Media > Generate Alt Text**.
 
+### Updating an existing site
+
+Read [UPGRADING.md](UPGRADING.md) before updating a live site: it covers the PHP 8.4 requirement, the manual update method and what uninstalling deletes.
+
 ### Updates
 
 Updates are served by the Prolific Digital license server. Altly is a free-tier entry there (customers authenticate to the Altly API with their Altly API key), so no Prolific license key is needed. The standard `PROLIFIC_LICENSE_KEY_ALTLY` constant and `prolific_license_key` filter are still honored if set. See `PLUGIN-UPDATES.md`.
@@ -76,6 +80,7 @@ Uninstalling deletes the two options and the cron event. Alt text and attachment
 ### Environment Variables
 
 The environment variables are **critical** because they define the external API endpoints that the plugin uses to connect to Altly.
+A production build (`yarn build`) reads `.env` if it exists (gitignored) and otherwise the committed `.env.example`, which holds the public `api.altly.io` URLs.
 When developing locally, create a `.env.local` file in the project root with:
 
 ```
@@ -83,7 +88,7 @@ REACT_APP_API_VALIDATE_URL=http://localhost:3000/v2/validate
 REACT_APP_API_QUEUE_URL=http://localhost:3000/v2/queue
 ```
 
-If you are not running the API locally, update these values accordingly:
+If you are not running the API locally, use the production values (as in `.env.example`):
 
 ```
 REACT_APP_API_VALIDATE_URL=https://api.altly.io/v2/validate
