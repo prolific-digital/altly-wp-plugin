@@ -69,8 +69,7 @@ final class Upgrade {
 		global $wpdb;
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- one-off, set-based migration on our own table and meta key.
 		$from   = "FROM {$wpdb->postmeta} q JOIN {$wpdb->posts} p ON p.ID = q.post_id AND p.post_type = 'attachment'
-			LEFT JOIN {$wpdb->postmeta} a ON a.post_id = q.post_id AND a.meta_key = '_wp_attachment_image_alt' AND TRIM(a.meta_value) <> ''
-			WHERE q.meta_key = '_altly_queued' AND a.post_id IS NULL";
+			WHERE q.meta_key = '_altly_queued' AND q.post_id NOT IN (" . Queue::described_sql() . ')';
 		$counts = array(
 			'markers'      => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = '_altly_queued'" ),
 			'without_text' => (int) $wpdb->get_var( "SELECT COUNT(DISTINCT q.post_id) {$from}" ),

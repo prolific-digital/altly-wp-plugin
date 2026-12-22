@@ -10,6 +10,7 @@
 - The API key can be set in wp-config.php, Pantheon Secrets or the environment.
 - WP-CLI commands (`wp altly`), abilities for the WordPress Abilities API, and documented hooks.
 - Altly stays idle on staging and development copies. If the site's address changes, it pauses until somebody confirms the new address.
+- On hosts that run WordPress cron from the command line once an hour, such as Pantheon, one run keeps working for up to about two minutes and collects the text it asked for.
 - A message when somebody uploads a format Altly cannot read, such as WebP.
 
 ### Changed

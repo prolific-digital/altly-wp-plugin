@@ -143,6 +143,7 @@ final class T {
 
 add_filter( 'pre_http_request', array( 'T', 'http' ), 1, 3 );
 add_filter( 'altly/site/is_copy', '__return_false', 1 );
+add_filter( 'altly/cron/seconds', '__return_zero', 1 );
 wp_set_current_user( get_users( array( 'role' => 'administrator', 'number' => 1 ) )[0]->ID );
 global $wpdb;
 $saved_key = get_option( Credentials::OPTION, null );
@@ -488,6 +489,29 @@ Settings::set_auto_generate( false );
 $back = T::image( 'five.jpg' );
 update_post_meta( $back, '_altly_queued', true );
 T::is( 1, Recovery::run( false )['to_send'], 'markers from a temporary return to 1.1.x are recovered too' );
+
+// ── Cron from the command line, once an hour (Pantheon) ─────────────────────
+T::reset();
+for ( $i = 0; $i < Worker::BATCH + 5; $i++ ) {
+	T::image( "hourly$i.jpg", 40, 30 );
+}
+add_filter( 'altly/cron/seconds', $patient = static function () {
+	return 60;
+}, 2 );
+T::$api['queue'] = static function ( $args ) {
+	preg_match( '/name="image_id"\r\n\r\n(\d+)/', $args['body'], $m );
+	T::result( (int) $m[1], 'Described' );
+	return array( 200, array( 'success' => true ) );
+};
+Worker::run_from_cron();
+T::is( Worker::BATCH + 5, T::sent(), 'one hourly run sends more than one batch' );
+T::is( 0, Queue::counts()['pending'] + Queue::counts()['sent'], 'and collects the text it asked for' );
+T::image( 'refused.jpg' );
+T::$api['queue'] = array( 402, array( 'credits' => 0 ) );
+$started = time();
+Worker::run_from_cron();
+T::is( true, time() - $started < 5, 'but does not hang on when Altly refuses' );
+remove_filter( 'altly/cron/seconds', $patient, 2 );
 
 // ── The key ─────────────────────────────────────────────────────────────────
 T::reset();
