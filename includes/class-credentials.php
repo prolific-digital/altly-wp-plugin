@@ -29,13 +29,9 @@ final class Credentials {
 			$value  = (string) constant( 'ALTLY_LICENSE_KEY' );
 			$source = 'constant';
 		}
-		if ( '' === $value && function_exists( 'pantheon_get_secret' ) ) {
-			try {
-				$value  = (string) pantheon_get_secret( 'altly_license_key' );
-				$source = '' !== $value ? 'pantheon' : $source;
-			} catch ( \Throwable $e ) {
-				$value = '';
-			}
+		if ( '' === $value ) {
+			$value  = self::pantheon_secret();
+			$source = '' !== $value ? 'pantheon' : $source;
 		}
 		if ( '' === $value ) {
 			$value  = (string) getenv( 'ALTLY_LICENSE_KEY' );
@@ -59,6 +55,26 @@ final class Credentials {
 			$source = '' !== $filtered ? 'filter' : 'none';
 		}
 		return array( trim( $filtered ), $source );
+	}
+
+	/**
+	 * The key in Pantheon Secrets, or an empty string. Looked up once per request: each
+	 * lookup takes a few milliseconds, and without the empty default a missing secret
+	 * adds a line to the site's error log every time.
+	 */
+	private static function pantheon_secret() {
+		static $secret = null;
+		if ( null === $secret ) {
+			$secret = '';
+			if ( function_exists( 'pantheon_get_secret' ) ) {
+				try {
+					$secret = trim( (string) pantheon_get_secret( 'altly_license_key', '' ) );
+				} catch ( \Throwable $e ) {
+					$secret = '';
+				}
+			}
+		}
+		return $secret;
 	}
 
 	/** The key, or an empty string. */
