@@ -393,6 +393,13 @@ for ( $i = 0; $i < 3; $i++ ) {
 }
 T::is( array( 'unreachable' ), wp_list_pluck( Status::notices(), 'code' ), 'and is reported after two hours, although results can still be read' );
 T::is( true, Settings::state()['failures'] >= 4, 'with growing pauses' );
+T::reset();
+$only = T::image( 'only.jpg' );
+$sent = T::image( 'on-its-way.jpg' );
+Queue::update( $sent, array( 'status' => 'sent', 'next_at' => time() + 9999 ) );
+T::$api['queue'] = array( 503, array() );
+Worker::run( 5 );
+T::is( 'unreachable', Settings::state()['problem'], 'a queue that answers with errors is a problem, also with one image waiting' );
 Settings::state();
 $wpdb->update( $wpdb->options, array( 'option_value' => serialize( array( 'unsupported_at' => 123 ) + Settings::state() ) ), array( 'option_name' => Settings::STATE ) );
 Settings::update_state( array( 'due_at' => 5 ) );

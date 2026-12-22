@@ -205,6 +205,9 @@ final class Worker {
 				return;
 			}
 		}
+		if ( $server_errors && ! $summary['sent'] ) {
+			self::contact_failed( $answer ); // Nothing got through, so this is not about one image.
+		}
 	}
 
 	/**
