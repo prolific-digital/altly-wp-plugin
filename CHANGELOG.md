@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.2.0] - Unreleased
+## [1.2.0] - 2026-12-21
 
 ### Added
 - New JPG and PNG uploads get alt text automatically, without anyone opening the Altly screen. Uploading does not wait for Altly.
