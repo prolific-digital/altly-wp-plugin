@@ -21,9 +21,9 @@ final class Status {
 		return array(
 			'version'      => ALTLY_VERSION,
 			'data_version' => (int) get_option( Upgrade::OPTION, 0 ),
-			'site'         => Plugin::stored_address(),
+			'site'         => Plugin::address_to_confirm() ? Plugin::address_to_confirm() : Plugin::stored_address(),
 			'is_copy'      => Plugin::is_copy(),
-			'moved_from'   => Plugin::has_moved() ? $state['address'] : '',
+			'moved_from'   => Plugin::address_to_confirm() ? $state['address'] : '',
 			'key'          => Credentials::describe(),
 			'auto'         => Settings::auto_generate(),
 			'mode'         => Settings::mode(),
@@ -69,14 +69,17 @@ final class Status {
 			return $notices;
 		}
 
-		if ( Plugin::has_moved() ) {
+		$unconfirmed = Plugin::address_to_confirm();
+		if ( '' !== $unconfirmed ) {
 			$add(
 				'moved',
 				'error',
-				/* translators: 1: former address, 2: current address. */
-				sprintf( __( 'This site moved from %1$s to %2$s, so Altly is paused in case this is a copy. If this is the live site, open Altly and confirm the new address.', 'altly' ), $state['address'], Plugin::stored_address() )
+				/* translators: 1: address Altly knows, 2: new address. */
+				sprintf( __( 'Altly was set up for %1$s, but this site now also uses %2$s. It is paused there in case that is a copy. If it is your live site, open Altly and confirm the address.', 'altly' ), $state['address'], $unconfirmed )
 			);
-			return $notices;
+			if ( Plugin::has_moved() ) {
+				return $notices;
+			}
 		}
 
 		$since = $state['problem_at'] ? human_time_diff( (int) $state['problem_at'] ) : '';

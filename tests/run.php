@@ -349,7 +349,7 @@ T::is( array( 'moved' ), wp_list_pluck( Status::notices(), 'code' ), 'and says s
 T::is( true, is_wp_error( Recovery::run( false ) ), 'and does not recover either' );
 T::is( true, true === \Altly\Rest::save_key( 'fresh-key-1234567890' ) && Plugin::has_moved(), 'entering a key again does not confirm the address' );
 Plugin::adopt_address();
-T::is( 'www.staging.example.org', Plugin::site_host(), 'a confirmed move uses the new name' );
+T::is( 'staging.example.org', Plugin::site_host(), 'a confirmed move uses the new name' );
 T::$api['results'][] = array( 'id' => 50, 'wp_attachment_id' => $moving, 'alt_text' => 'Moved', 'file_name' => wp_basename( get_attached_file( $moving ) ), '_site' => $old_name );
 Worker::run( 5, true );
 T::is( 'Moved', get_post_meta( $moving, '_wp_attachment_image_alt', true ), 'and still collects what was on its way under the old one' );
@@ -360,6 +360,13 @@ Worker::run( 5, true );
 $name = Plugin::site_host();
 add_filter( 'pre_option_home', $staging );
 T::is( true, Plugin::has_moved(), 'a copy that only changes WP_HOME pauses as well' );
+T::is( true, false !== strpos( Status::notices()[0]['text'], 'staging.example.org' ), 'and names the address it is asking about' );
+T::image( 'multi.jpg' );
+T::is( 'moved', Worker::run( 5 )['result'], 'a scheduled run on an unconfirmed domain does nothing' );
+remove_filter( 'pre_option_home', $staging );
+T::is( array( 'moved' ), wp_list_pluck( Status::notices(), 'code' ), 'and the main domain says so too' );
+T::is( true, Settings::state()['due_at'] > 0, 'and the work stays planned' );
+add_filter( 'pre_option_home', $staging );
 Plugin::adopt_address();
 T::is( array( false, $name ), array( Plugin::has_moved(), Plugin::site_host() ), 'an extra domain is confirmed once and keeps the name' );
 remove_filter( 'pre_option_home', $staging );
@@ -376,6 +383,15 @@ $id = T::image();
 T::$api['queue'] = array( 403, array() );
 Worker::run( 5 );
 T::is( 'pending', T::row( $id ), 'a firewall in between is not held against the image' );
+Settings::update_state( array( 'problem_at' => time() - 3 * HOUR_IN_SECONDS ) );
+$sent = T::image( 'sent-before.jpg' );
+Queue::update( $sent, array( 'status' => 'sent', 'next_at' => time() + 9999 ) );
+for ( $i = 0; $i < 3; $i++ ) {
+	T::resume();
+	Worker::run( 5 );
+}
+T::is( array( 'unreachable' ), wp_list_pluck( Status::notices(), 'code' ), 'and is reported after two hours, although results can still be read' );
+T::is( true, Settings::state()['failures'] >= 4, 'with growing pauses' );
 Settings::state();
 $wpdb->update( $wpdb->options, array( 'option_value' => serialize( array( 'unsupported_at' => 123 ) + Settings::state() ) ), array( 'option_name' => Settings::STATE ) );
 Settings::update_state( array( 'due_at' => 5 ) );

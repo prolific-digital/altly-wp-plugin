@@ -74,6 +74,7 @@ final class Settings {
 				'host'           => '', // This site's name at Altly; see Plugin::site_host().
 				'hosts'          => array(), // Hosts a person or the first run settled on.
 				'late_since'     => 0,  // When scheduled tasks were first seen to be late.
+				'unconfirmed'    => '', // Host a scheduled run used that nobody confirmed.
 				'old_host'       => '',
 				'address'        => '', // Stored address when Altly last worked; see Plugin::has_moved().
 				'cursor'         => 0,  // Results up to here are not ours.

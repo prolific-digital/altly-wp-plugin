@@ -23,6 +23,9 @@ final class Worker {
 	/** @var bool Did Altly answer normally in this run? */
 	private static $answered = false;
 
+	/** @var bool Is this run standing in for WP-Cron? */
+	private static $rescuing = false;
+
 	/**
 	 * Cron entry point.
 	 */
@@ -56,7 +59,11 @@ final class Worker {
 		}
 
 		if ( Plugin::has_moved() ) {
-			return self::finish( $summary, 'moved' );
+			// Nothing is lost: the work stays planned, and wp-admin asks a person.
+			Settings::update_state( array( 'unconfirmed' => Plugin::current_host() ) );
+			Schedule::soon( 5 * MINUTE_IN_SECONDS );
+			$summary['result'] = 'moved';
+			return $summary;
 		}
 
 		$state = Settings::state();
@@ -114,7 +121,8 @@ final class Worker {
 	 * @param float $deadline When to stop.
 	 */
 	private static function send( array &$summary, $deadline ) {
-		$mode = Settings::mode();
+		$mode          = Settings::mode();
+		$server_errors = 0;
 		foreach ( Queue::due( self::BATCH ) as $row ) {
 			if ( microtime( true ) > $deadline ) {
 				return;
@@ -190,8 +198,12 @@ final class Worker {
 					)
 				);
 			}
-			self::contact_failed( $answer );
-			return;
+			// One or two images can make Altly fail while it works for the rest. Only when
+			// it keeps failing is Altly itself the problem.
+			if ( ++$server_errors >= 3 || ! self::$answered ) {
+				self::contact_failed( $answer );
+				return;
+			}
 		}
 	}
 
@@ -362,10 +374,8 @@ final class Worker {
 	 * @param array $answer Answer from Api.
 	 */
 	private static function contact_failed( array $answer ) {
-		$state = Settings::state();
-		// An answer earlier in this run means Altly is there: start counting afresh.
-		$failures       = self::$answered ? 1 : min( 20, (int) $state['failures'] + 1 );
-		$first          = self::$answered || 'unreachable' !== $state['problem'];
+		$state          = Settings::state();
+		$failures       = min( 20, (int) $state['failures'] + 1 );
 		self::$answered = false;
 		$problem        = 'unreachable';
 		$wait           = min( HOUR_IN_SECONDS, 60 * pow( 2, $failures - 1 ) );
@@ -380,7 +390,7 @@ final class Worker {
 		$changes = array(
 			'failures'     => $failures,
 			'problem'      => $problem,
-			'problem_at'   => $state['problem'] === $problem && ! ( 'unreachable' === $problem && $first ) ? $state['problem_at'] : time(),
+			'problem_at'   => $state['problem'] === $problem ? $state['problem_at'] : time(),
 			'paused_until' => time() + $wait,
 		);
 		if ( isset( $answer['body']['credits'] ) ) {
@@ -410,7 +420,7 @@ final class Worker {
 		$now               = time();
 		$next              = 0;
 
-		if ( ! in_array( $result, array( 'copy', 'no_key', 'moved' ), true ) ) {
+		if ( ! in_array( $result, array( 'copy', 'no_key' ), true ) ) {
 			if ( $counts['pending'] ) {
 				$next = max( $now + 15, Queue::next_pending_at() );
 			}
@@ -426,7 +436,7 @@ final class Worker {
 		$changes = array(
 			'last_run'   => $now,
 			'due_at'     => $next,
-			'late_since' => 0,
+			'late_since' => self::$rescuing ? $state['late_since'] : 0,
 			'failed'     => $counts['failed'] + $counts['no_text'],
 			'legacy'     => $counts['legacy'],
 		);
@@ -505,6 +515,8 @@ final class Worker {
 		);
 		$finish();
 		ignore_user_abort( true );
+		self::$rescuing = true;
 		self::run( 10 );
+		self::$rescuing = false;
 	}
 }

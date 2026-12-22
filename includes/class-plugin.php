@@ -142,11 +142,12 @@ final class Plugin {
 		return '' !== $known ? $known : self::current_host();
 	}
 
-	/** Host of the site's address as configured now. */
-	private static function current_host() {
+	/** Host of the site's address as configured now, without "www". */
+	public static function current_host() {
 		$host = (string) wp_parse_url( (string) get_option( 'home' ), PHP_URL_HOST );
 		// A WP_HOME built from the request is empty on the command line.
-		return '' !== $host ? $host : (string) strtok( self::stored_address(), '/:' );
+		$host = '' !== $host ? $host : (string) strtok( self::stored_address(), '/:' );
+		return preg_replace( '/^www\\./', '', strtolower( $host ) );
 	}
 
 	/**
@@ -181,7 +182,7 @@ final class Plugin {
 		if ( '' === $host ) {
 			return;
 		}
-		$changes = array( 'hosts' => array_values( array_unique( array_merge( (array) $state['hosts'], array( $host ) ) ) ) );
+		$changes = array( 'hosts' => array_values( array_unique( array_merge( (array) $state['hosts'], array_filter( array( $host, $state['unconfirmed'] ) ) ) ) ) );
 		if ( self::stored_address() !== $state['address'] ) {
 			$changes = array(
 				'hosts'    => array( $host ),
@@ -191,7 +192,17 @@ final class Plugin {
 				'old_host' => '' !== $state['host'] && $state['host'] !== $host ? $state['host'] : $state['old_host'],
 			);
 		}
+		$changes['unconfirmed'] = '';
 		Settings::update_state( $changes );
+	}
+
+	/** Must a person confirm an address, here or for scheduled tasks? The address, or ''. */
+	public static function address_to_confirm() {
+		$state = Settings::state();
+		if ( self::has_moved() ) {
+			return self::stored_address() !== $state['address'] ? self::stored_address() : self::current_host();
+		}
+		return in_array( $state['unconfirmed'], (array) $state['hosts'], true ) ? '' : $state['unconfirmed'];
 	}
 
 	/**
