@@ -141,7 +141,7 @@ final class Images {
 		$given = self::normalise_name( $file_name );
 		$files = array( get_attached_file( $attachment_id ), wp_get_original_image_path( $attachment_id ) );
 		foreach ( array_filter( $files ) as $file ) {
-			if ( $given === self::normalise_name( wp_basename( $file ) ) ) {
+			if ( self::normalise_name( wp_basename( $file ) ) === $given ) {
 				return true;
 			}
 		}
@@ -167,22 +167,29 @@ final class Images {
 	 * Alt text Altly wrote that nobody has changed since.
 	 *
 	 * @param bool $dry_run Only count.
-	 * @return int
+	 * @param int  $seconds Stop after this long; the caller asks again.
+	 * @return array{count:int,remaining:int}
 	 */
-	public static function clear_generated( $dry_run ) {
+	public static function clear_generated( $dry_run, $seconds = 15 ) {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- a one-off administrative action.
-		$rows  = $wpdb->get_results(
+		$rows      = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT g.post_id, g.meta_value hash, a.meta_value alt FROM {$wpdb->postmeta} g JOIN {$wpdb->postmeta} a ON a.post_id = g.post_id AND a.meta_key = %s WHERE g.meta_key = %s",
 				self::ALT_META,
 				self::GENERATED_META
 			)
 		);
-		$count = 0;
+		$count     = 0;
+		$remaining = 0;
+		$deadline  = microtime( true ) + $seconds;
 		foreach ( $rows as $row ) {
 			if ( md5( $row->alt ) !== $row->hash ) {
 				continue; // Edited by a person.
+			}
+			if ( ! $dry_run && microtime( true ) > $deadline ) {
+				++$remaining;
+				continue;
 			}
 			++$count;
 			if ( ! $dry_run ) {
@@ -199,6 +206,6 @@ final class Images {
 			 */
 			do_action( 'altly/alt_text/cleared', $count );
 		}
-		return $count;
+		return compact( 'count', 'remaining' );
 	}
 }

@@ -23,6 +23,7 @@ final class Status {
 			'data_version' => (int) get_option( Upgrade::OPTION, 0 ),
 			'site'         => Plugin::site_host(),
 			'is_copy'      => Plugin::is_copy(),
+			'moved_from'   => Plugin::has_moved() ? $state['host'] : '',
 			'key'          => Credentials::describe(),
 			'auto'         => Settings::auto_generate(),
 			'mode'         => Settings::mode(),
@@ -30,6 +31,7 @@ final class Status {
 			'credits'      => null === $state['credits'] ? null : (int) $state['credits'],
 			'images'       => Queue::count_images(),
 			'missing'      => Queue::count_missing(),
+			'unsupported'  => Queue::count_unsupported_missing(),
 			'queue'        => $counts,
 			'last_run'     => (int) $state['last_run'],
 			'last_ok'      => (int) $state['last_ok'],
@@ -63,6 +65,16 @@ final class Status {
 			return $notices;
 		}
 
+		if ( Plugin::has_moved() ) {
+			$add(
+				'moved',
+				'error',
+				/* translators: 1: former address, 2: current address. */
+				sprintf( __( 'This site moved from %1$s to %2$s, so Altly is paused in case this is a copy. If this is the live site, open Altly and confirm the new address.', 'altly' ), $state['host'], Plugin::site_host() )
+			);
+			return $notices;
+		}
+
 		$since = $state['problem_at'] ? human_time_diff( (int) $state['problem_at'] ) : '';
 		if ( 'bad_key' === $state['problem'] ) {
 			$add( 'bad_key', 'error', __( 'Altly no longer accepts this site\'s API key, so new images are not getting alt text. Please enter a new key.', 'altly' ) );
@@ -73,9 +85,7 @@ final class Status {
 			$add( 'unreachable', 'error', sprintf( __( 'Altly has not been reachable for %s. New images are kept in line and will be retried.', 'altly' ), $since ) );
 		}
 
-		$overdue = Schedule::overdue();
-		$late    = (array) get_option( 'altly_cron_late', array() );
-		if ( $overdue > HOUR_IN_SECONDS || ( ! empty( $late[0] ) && $late[0] > time() - DAY_IN_SECONDS ) ) {
+		if ( Schedule::is_stalled() ) {
 			$add( 'cron', 'warning', __( 'Scheduled tasks are not running on this site, so alt text arrives late. Please ask your host to check WordPress cron.', 'altly' ) );
 		}
 		if ( $state['legacy'] ) {
@@ -93,6 +103,9 @@ final class Status {
 				/* translators: %s: number of images. */
 				sprintf( _n( '%s image could not be described. Please review it.', '%s images could not be described. Please review them.', (int) $state['failed'], 'altly' ), number_format_i18n( (int) $state['failed'] ) )
 			);
+		}
+		if ( $state['unsupported_at'] > time() - 30 * DAY_IN_SECONDS ) {
+			$add( 'unsupported', 'warning', __( 'Images in formats other than JPG and PNG, such as WebP or GIF, do not get alt text from Altly. Please describe those yourself.', 'altly' ) );
 		}
 		return $notices;
 	}

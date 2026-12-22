@@ -9,7 +9,8 @@
 - Recovery for images sent by versions 0.0.1 and 1.1.x that never got alt text, with a preview of what it does and costs.
 - The API key can be set in wp-config.php, Pantheon Secrets or the environment.
 - WP-CLI commands (`wp altly`), abilities for the WordPress Abilities API, and documented hooks.
-- Altly stays idle on staging and development copies.
+- Altly stays idle on staging and development copies. If the site's address changes, it pauses until somebody confirms the new address.
+- A message when somebody uploads a format Altly cannot read, such as WebP.
 
 ### Changed
 - "Clear alt text" removes only text that Altly wrote and nobody has edited since. It used to remove all alt text on the site.

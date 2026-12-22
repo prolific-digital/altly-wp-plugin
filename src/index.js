@@ -104,6 +104,23 @@ function Overview( { status, busy, act } ) {
 					</div>
 				) ) }
 			</dl>
+			{ status.moved_from && (
+				<p>
+					<button type="button" className="button button-primary" disabled={ busy } onClick={ () => act( '/settings', { confirm_address: true }, () => __( 'Address confirmed. Altly is working again.', 'altly' ) ) }>
+						{ /* translators: %s: address of this site. */ }
+						{ sprintf( __( '%s is the live site', 'altly' ), status.site ) }
+					</button>
+				</p>
+			) }
+			{ status.unsupported > 0 && (
+				<p>
+					{ sprintf(
+						/* translators: %s: number of images. */
+						_n( '%s image in another format, such as WebP or GIF, has no alt text. Altly cannot describe it.', '%s images in other formats, such as WebP or GIF, have no alt text. Altly cannot describe them.', status.unsupported, 'altly' ),
+						number( status.unsupported )
+					) }
+				</p>
+			) }
 			<p>
 				{ status.auto
 					? __( 'New JPG and PNG uploads get alt text automatically. Text a person wrote is never changed.', 'altly' )
@@ -407,7 +424,9 @@ function ClearGenerated( { busy, act } ) {
 					disabled={ busy }
 					onConfirm={ () => {
 						setCount( null );
-						act( '/clear-generated', { dry_run: false }, () => __( 'Alt text removed.', 'altly' ) );
+						// The site works in short steps, so that no request takes long.
+						const step = ( r ) => r?.remaining && act( '/clear-generated', { dry_run: false }, () => __( 'Alt text removed.', 'altly' ), step );
+						act( '/clear-generated', { dry_run: false }, () => __( 'Alt text removed.', 'altly' ), step );
 					} }
 				/>
 			) }

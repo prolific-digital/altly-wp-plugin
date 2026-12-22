@@ -35,6 +35,10 @@ final class Recovery {
 			return new \WP_Error( 'altly_copy', __( 'This is a copy of a site, so Altly stays idle here.', 'altly' ) );
 		}
 
+		if ( Plugin::has_moved() && ! $dry_run ) {
+			return new \WP_Error( 'altly_moved', __( 'Confirm the new address of this site first.', 'altly' ) );
+		}
+
 		$report  = array(
 			'dry_run'        => (bool) $dry_run,
 			'collected'      => 0, // Text that exists at Altly and fits an image here.
@@ -49,6 +53,7 @@ final class Recovery {
 
 		foreach ( $sources as $source ) {
 			$after = 0;
+			$pages = 0;
 			do {
 				$answer = Api::results( $source, $after );
 				if ( 200 !== $answer['status'] || ! isset( $answer['body']['results'] ) ) {
@@ -66,8 +71,8 @@ final class Recovery {
 						continue;
 					}
 					if ( '' !== Images::alt( $id ) || isset( $filled[ $id ] ) ) {
+						// Not used up: a sister site on the same key may need it.
 						++$report['already_filled'];
-						$done[] = $row;
 						continue;
 					}
 					if ( ! $dry_run && 'saved' !== Images::save_alt( $id, $row['alt_text'] ) ) {
@@ -83,8 +88,9 @@ final class Recovery {
 				if ( ! $dry_run && $done ) {
 					Api::acknowledge( $source, $done );
 				}
-				$after = isset( $answer['body']['next_cursor'] ) ? (int) $answer['body']['next_cursor'] : 0;
-			} while ( $after );
+				$next  = isset( $answer['body']['next_cursor'] ) ? (int) $answer['body']['next_cursor'] : 0;
+				$after = $next > $after ? $next : 0;
+			} while ( $after && ++$pages < 200 );
 		}
 
 		$waiting                  = array_diff( self::legacy_ids(), array_keys( $filled ) );

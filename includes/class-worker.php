@@ -18,7 +18,10 @@ final class Worker {
 	const MAX_SENDS   = 3;  // Times one image is sent without getting an answer.
 	const MAX_ERRORS  = 12; // Server errors for one image before giving up on it.
 	const BATCH       = 20; // Images per run.
-	const TIME_BUDGET = 25; // Seconds per run.
+	const TIME_BUDGET = 20; // Seconds per run.
+
+	/** @var bool Did Altly answer normally in this run? */
+	private static $answered = false;
 
 	/**
 	 * Cron entry point.
@@ -32,7 +35,7 @@ final class Worker {
 	 *
 	 * @param int  $seconds Time budget.
 	 * @param bool $force   Ignore a pause (a person asked for it).
-	 * @return array Summary with a 'result' of done, busy, idle, no_key, copy or paused.
+	 * @return array Summary with a 'result' of done, busy, idle, no_key, copy, moved or paused.
 	 */
 	public static function run( $seconds, $force = false ) {
 		$summary = array(
@@ -50,6 +53,10 @@ final class Worker {
 		}
 		if ( '' === Credentials::get() ) {
 			return self::finish( $summary, 'no_key' );
+		}
+
+		if ( Plugin::has_moved() ) {
+			return self::finish( $summary, 'moved' );
 		}
 
 		$state = Settings::state();
@@ -85,6 +92,12 @@ final class Worker {
 			}
 		} finally {
 			self::unlock();
+		}
+		if ( ( $summary['sent'] || $force ) && Settings::state()['credits_at'] < time() - HOUR_IN_SECONDS ) {
+			$account = Api::validate();
+			if ( isset( $account['body']['data']['credits'] ) ) {
+				$summary['credits'] = (int) $account['body']['data']['credits'];
+			}
 		}
 		return self::finish( $summary, 'done' );
 	}
@@ -171,31 +184,34 @@ final class Worker {
 	 * @return bool False when Altly could not be reached.
 	 */
 	private static function collect( array &$summary, $deadline ) {
-		$host = Plugin::site_host();
-		for ( $page = 0; $page < 20; $page++ ) {
-			if ( microtime( true ) > $deadline ) {
-				return true;
-			}
-			$answer = Api::results( $host );
+		$host  = Plugin::site_host();
+		$after = 0;
+		while ( microtime( true ) < $deadline ) {
+			$answer = Api::results( $host, $after );
 			if ( 200 !== $answer['status'] || ! isset( $answer['body']['results'] ) || ! is_array( $answer['body']['results'] ) ) {
 				self::contact_failed( $answer );
 				return false;
 			}
 			self::contact_ok();
 			$rows = array_values( array_filter( $answer['body']['results'], 'is_array' ) );
-			if ( ! $rows ) {
-				return true;
-			}
 			$done = array();
+			$last = $after;
 			foreach ( $rows as $row ) {
+				$last = max( $last, isset( $row['id'] ) ? (int) $row['id'] : 0 );
 				if ( self::use_result( $row, $summary ) ) {
 					$done[] = $row;
 				}
 			}
 			// Saved first, acknowledged second: a crash in between only repeats work.
-			if ( ! $done || 200 !== Api::acknowledge( $host, $done )['status'] ) {
+			if ( $done ) {
+				Api::acknowledge( $host, $done );
+			}
+			// Results that are not ours stay at Altly, so step past them. A page number
+			// that does not advance would mean a broken answer.
+			if ( ! $rows || $last <= $after ) {
 				return true;
 			}
+			$after = $last;
 		}
 		return true;
 	}
@@ -208,12 +224,19 @@ final class Worker {
 	 * @return bool True when Altly does not need to offer it again.
 	 */
 	public static function use_result( array $row, array &$summary ) {
-		$id = isset( $row['wp_attachment_id'] ) ? (int) $row['wp_attachment_id'] : 0;
-		// Only images this site asked about, and only when the file is the same one.
-		$asked = $id > 0 && Plugin::is_supported( $id ) && ( Queue::get( $id ) || get_post_meta( $id, '_altly_managed', true ) );
-		if ( ! $asked || ( isset( $row['file_name'] ) && ! Images::file_name_matches( $id, $row['file_name'] ) ) ) {
-			++$summary['skipped'];
+		$id    = isset( $row['wp_attachment_id'] ) ? (int) $row['wp_attachment_id'] : 0;
+		$entry = $id > 0 ? Queue::get( $id ) : null;
+		if ( $entry && 'gone' === $entry->status ) {
+			Queue::remove( $id );
 			return true;
+		}
+		// Only images this site asked about, and only when the file is the same one.
+		// Anything else may belong to another WordPress on the same address, so it is
+		// left at Altly.
+		$asked = $id > 0 && Plugin::is_supported( $id ) && ( $entry || get_post_meta( $id, '_altly_managed', true ) );
+		if ( ! $asked || ! Images::file_name_matches( $id, isset( $row['file_name'] ) ? $row['file_name'] : null ) ) {
+			++$summary['skipped'];
+			return false;
 		}
 		switch ( Images::save_alt( $id, isset( $row['alt_text'] ) ? $row['alt_text'] : '' ) ) {
 			case 'saved':
@@ -264,21 +287,9 @@ final class Worker {
 		do_action( 'altly/image/failed', $attachment_id, $reason );
 	}
 
-	/** Altly answered normally. */
+	/** Altly answered normally. Written once, at the end of the run. */
 	private static function contact_ok() {
-		$state = Settings::state();
-		// Avoid a write for every image.
-		if ( $state['problem'] || $state['failures'] || $state['paused_until'] || $state['last_ok'] < time() - 300 ) {
-			Settings::update_state(
-				array(
-					'last_ok'      => time(),
-					'problem'      => '',
-					'problem_at'   => 0,
-					'failures'     => 0,
-					'paused_until' => 0,
-				)
-			);
-		}
+		self::$answered = true;
 	}
 
 	/**
@@ -287,10 +298,11 @@ final class Worker {
 	 * @param array $answer Answer from Api.
 	 */
 	private static function contact_failed( array $answer ) {
-		$state    = Settings::state();
-		$failures = min( 20, (int) $state['failures'] + 1 );
-		$problem  = 'unreachable';
-		$wait     = min( HOUR_IN_SECONDS, 60 * pow( 2, $failures - 1 ) );
+		self::$answered = false;
+		$state          = Settings::state();
+		$failures       = min( 20, (int) $state['failures'] + 1 );
+		$problem        = 'unreachable';
+		$wait           = min( HOUR_IN_SECONDS, 60 * pow( 2, $failures - 1 ) );
 		if ( 401 === $answer['status'] ) {
 			$problem = 'bad_key';
 			$wait    = 6 * HOUR_IN_SECONDS;
@@ -332,7 +344,7 @@ final class Worker {
 		$now               = time();
 		$next              = 0;
 
-		if ( 'copy' !== $result && 'no_key' !== $result ) {
+		if ( ! in_array( $result, array( 'copy', 'no_key', 'moved' ), true ) ) {
 			if ( $counts['pending'] ) {
 				$next = max( $now + 15, Queue::next_pending_at() );
 			}
@@ -345,14 +357,29 @@ final class Worker {
 				$next = (int) $state['paused_until'];
 			}
 		}
-		Settings::update_state(
-			array(
-				'last_run' => $now,
-				'due_at'   => 0,
-				'failed'   => $counts['failed'] + $counts['no_text'],
-				'legacy'   => $counts['legacy'],
-			)
+		$changes = array(
+			'last_run' => $now,
+			'due_at'   => $next,
+			'failed'   => $counts['failed'] + $counts['no_text'],
+			'legacy'   => $counts['legacy'],
 		);
+		if ( self::$answered ) {
+			$changes       += array(
+				'last_ok'      => $now,
+				'problem'      => '',
+				'problem_at'   => 0,
+				'failures'     => 0,
+				'paused_until' => 0,
+				'host'         => Plugin::site_host(),
+			);
+			self::$answered = false;
+		}
+		if ( isset( $summary['credits'] ) ) {
+			$changes['credits']    = $summary['credits'];
+			$changes['credits_at'] = $now;
+			unset( $summary['credits'] );
+		}
+		Settings::update_state( $changes ); // One write per run: it empties the options cache.
 		if ( $next ) {
 			Schedule::soon( $next - $now );
 		}
@@ -401,11 +428,12 @@ final class Worker {
 		if ( ! $finish ) {
 			return;
 		}
-		$late = Schedule::overdue();
-		Settings::update_state( array( 'due_at' => time() ) ); // Claim it, so parallel requests do not pile up.
+		// Claim the work, so that parallel requests do not pile up. The planned event that
+		// nobody ran has to go: it would stop new ones from being planned.
+		wp_clear_scheduled_hook( Schedule::SOON_HOOK );
+		Settings::update_state( array( 'due_at' => time() ) );
 		$finish();
 		ignore_user_abort( true );
 		self::run( 10 );
-		update_option( 'altly_cron_late', array( time(), $late ), false );
 	}
 }

@@ -82,19 +82,23 @@ final class Rest {
 			'POST',
 			'settings',
 			array(
-				'key'        => array(
+				'key'             => array(
 					'type'      => 'string',
 					'maxLength' => 200,
 				),
-				'remove_key' => array(
+				'remove_key'      => array(
 					'type'    => 'boolean',
 					'default' => false,
 				),
-				'mode'       => array(
+				'mode'            => array(
 					'type' => 'string',
 					'enum' => array( 'instant', 'relaxed' ),
 				),
-				'auto'       => array( 'type' => 'boolean' ),
+				'auto'            => array( 'type' => 'boolean' ),
+				'confirm_address' => array(
+					'type'    => 'boolean',
+					'default' => false,
+				),
 			)
 		);
 	}
@@ -213,7 +217,7 @@ final class Rest {
 	 * @param \WP_REST_Request $request Request.
 	 */
 	public static function clear_generated( $request ) {
-		return array( 'count' => Images::clear_generated( $request['dry_run'] ) );
+		return Images::clear_generated( $request['dry_run'] );
 	}
 
 	/**
@@ -227,6 +231,10 @@ final class Rest {
 		}
 		if ( null !== $request['auto'] ) {
 			Settings::set_auto_generate( $request['auto'] );
+		}
+		if ( $request['confirm_address'] ) {
+			Settings::update_state( array( 'host' => Plugin::site_host() ) );
+			Schedule::soon( 5 );
 		}
 		$new_key = trim( (string) $request['key'] );
 		if ( '' !== $new_key || $request['remove_key'] ) {
@@ -273,6 +281,8 @@ final class Rest {
 				'paused_until' => 0,
 				'failures'     => 0,
 				'last_ok'      => time(),
+				'host'         => Plugin::site_host(),
+				'credits_at'   => time(),
 				'credits'      => isset( $answer['body']['data']['credits'] ) ? (int) $answer['body']['data']['credits'] : null,
 			)
 		);

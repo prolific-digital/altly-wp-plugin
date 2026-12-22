@@ -26,6 +26,7 @@ The key is never shown in full, logged or sent to the browser.
 | `wp altly generate [--dry-run]` | Queue every image without alt text |
 | `wp altly recover [--dry-run] [--old-host=<host>]` | Recover images from older versions |
 | `wp altly upgrade [--dry-run]` | Move data from older versions (also happens by itself) |
+| `wp altly confirm-address` | After a move: this is the live site |
 | `wp altly settings list\|get\|set` | Settings |
 
 On a site without visitors, run `wp altly run` from a system cron job every five minutes.
@@ -36,7 +37,9 @@ On a site without visitors, run `wp altly run` from a system cron job every five
 2. The run sends waiting images to Altly and collects finished text. An hourly run is the safety net.
 3. If scheduled tasks do not run, an administration request does a small run after its page has been delivered (PHP-FPM and LiteSpeed only), and wp-admin shows a warning.
 
-Staging and development copies stay idle. To test on one, define `ALTLY_RUN_ON_COPY` as `true`.
+Two WordPress sites on one address (for example a subdirectory network) need a separate Altly key each.
+
+Staging and development copies stay idle, and so does a site whose address changed until somebody confirms it. To test on one, define `ALTLY_RUN_ON_COPY` as `true`.
 
 [Hooks](docs/hooks.md) · [Changes](CHANGELOG.md) · [Updating and rolling back](UPGRADING.md) · [Releasing](RELEASING.md)
 

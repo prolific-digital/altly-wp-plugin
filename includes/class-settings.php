@@ -60,17 +60,20 @@ final class Settings {
 		$state = get_option( self::STATE, array() );
 		return array_merge(
 			array(
-				'due_at'       => 0,  // When the next run was meant to happen.
-				'last_run'     => 0,
-				'last_ok'      => 0,  // Last time Altly answered normally.
-				'paused_until' => 0,
-				'problem'      => '', // bad_key, no_credits, unreachable.
-				'problem_at'   => 0,  // When it started.
-				'failures'     => 0,  // Consecutive failed contacts.
-				'credits'      => null,
-				'key'          => '', // Fingerprint of the key the state belongs to.
-				'failed'       => 0,
-				'legacy'       => 0,
+				'due_at'         => 0,  // When the next run was meant to happen.
+				'last_run'       => 0,
+				'last_ok'        => 0,  // Last time Altly answered normally.
+				'paused_until'   => 0,
+				'problem'        => '', // bad_key, no_credits, unreachable.
+				'problem_at'     => 0,  // When it started.
+				'failures'       => 0,  // Consecutive failed contacts.
+				'credits'        => null,
+				'key'            => '', // Fingerprint of the key the state belongs to.
+				'failed'         => 0,
+				'legacy'         => 0,
+				'host'           => '', // Address of the live site; see Plugin::has_moved().
+				'credits_at'     => 0,
+				'unsupported_at' => 0, // Last upload in a format Altly cannot read.
 			),
 			is_array( $state ) ? $state : array()
 		);

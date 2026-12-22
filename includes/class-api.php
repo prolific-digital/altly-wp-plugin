@@ -37,7 +37,7 @@ final class Api {
 
 		$args = array_merge(
 			array(
-				'timeout'             => 20,
+				'timeout'             => 10,
 				// A redirect could carry the key to another host.
 				'redirection'         => 0,
 				'limit_response_size' => 2 * MB_IN_BYTES,
@@ -127,7 +127,7 @@ final class Api {
 			'POST',
 			'/queue',
 			array(
-				'timeout' => 30,
+				'timeout' => 20,
 				'headers' => array( 'Content-Type' => 'multipart/form-data; boundary=' . $boundary ),
 				'body'    => $body,
 			)

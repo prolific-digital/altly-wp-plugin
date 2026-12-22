@@ -34,6 +34,9 @@ final class Schedule {
 		$at   = time() + max( 0, (int) $delay );
 		$next = wp_next_scheduled( self::SOON_HOOK );
 		if ( $next && $next <= $at ) {
+			// Already planned. If it is overdue, cron is not running: keep saying so,
+			// because the lateness is what makes Worker::rescue() step in.
+			Settings::update_state( array( 'due_at' => $next ) );
 			return;
 		}
 		if ( $next ) {
@@ -47,6 +50,15 @@ final class Schedule {
 	public static function clear() {
 		wp_clear_scheduled_hook( self::HOURLY_HOOK );
 		wp_clear_scheduled_hook( self::SOON_HOOK );
+	}
+
+	/**
+	 * Has WordPress stopped running scheduled tasks? The hourly event only stays in the
+	 * past when nothing runs it. Reads the autoloaded schedule; no query.
+	 */
+	public static function is_stalled() {
+		$hourly = wp_next_scheduled( self::HOURLY_HOOK );
+		return ( $hourly && $hourly < time() - 3 * HOUR_IN_SECONDS ) || self::overdue() > HOUR_IN_SECONDS;
 	}
 
 	/**

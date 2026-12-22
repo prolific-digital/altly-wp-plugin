@@ -10,4 +10,4 @@ Client sites install releases by themselves. Publishing one is the moment it rea
 
 **If a release is bad:** publish a fixed, higher version. Sites do not go back by themselves. Deleting the release only stops sites that have not updated yet.
 
-**What a site trusts:** the encrypted connection to GitHub, and whoever may publish in this repository. There is no separate signature. So keep write access small, require two-factor sign-in, and protect `main` and `v*` tags.
+**What a site trusts:** the encrypted connection to GitHub, and whoever may publish in this repository. There is no separate signature. So keep write access small, require two-factor sign-in, and protect `main` and `v*` tags. A tag runs the workflow of the commit it points to: commits from before 1.2.0 still publish at once instead of making a draft, which is why tags need protection.

@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
  *   failed   given up; see error
  *   legacy   sent by an older plugin version that never got an answer
  *   no_text  Altly answered without a description; a person should look
+ *   gone     deleted while at Altly; kept a week to clear the result there
  */
 final class Queue {
 
@@ -66,9 +67,16 @@ final class Queue {
 	public static function add( $attachment_id ) {
 		global $wpdb;
 		$table = self::table();
-		$added = (bool) $wpdb->query(
-			$wpdb->prepare( "INSERT IGNORE INTO {$table} (attachment_id, status, next_at) VALUES (%d, 'pending', %d)", $attachment_id, time() )
-		);
+		$query = $wpdb->prepare( "INSERT IGNORE INTO {$table} (attachment_id, status, next_at) VALUES (%d, 'pending', %d)", $attachment_id, time() );
+		$added = $wpdb->query( $query ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- prepared above.
+		if ( false === $added ) {
+			// The table is gone, for example after a partial restore. Create it again; if
+			// that fails, the data version stays at 0 and wp-admin shows an error.
+			delete_option( Upgrade::OPTION );
+			Upgrade::maybe_run();
+			$added = $wpdb->query( $query ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- prepared above.
+		}
+		$added = (bool) $added;
 		if ( $added ) {
 			/**
 			 * An image was added to the work list.
@@ -96,7 +104,7 @@ final class Queue {
 	public static function add_all_missing() {
 		global $wpdb;
 		$missing = self::missing_sql();
-		$table = self::table();
+		$table   = self::table();
 		return (int) $wpdb->query(
 			$wpdb->prepare( "INSERT IGNORE INTO {$table} (attachment_id, status, next_at) SELECT p.ID, 'pending', %d {$missing}", time() )
 		);
@@ -106,6 +114,13 @@ final class Queue {
 	public static function count_missing() {
 		global $wpdb;
 		$missing = self::missing_sql();
+		return (int) $wpdb->get_var( "SELECT COUNT(*) {$missing}" );
+	}
+
+	/** How many images in other formats have no alt text. */
+	public static function count_unsupported_missing() {
+		global $wpdb;
+		$missing = str_replace( "p.post_mime_type IN ('image/jpeg','image/png')", "p.post_mime_type LIKE 'image/%' AND p.post_mime_type NOT IN ('image/jpeg','image/png','image/svg+xml')", self::missing_sql() );
 		return (int) $wpdb->get_var( "SELECT COUNT(*) {$missing}" );
 	}
 
@@ -210,6 +225,7 @@ final class Queue {
 		$now   = time();
 		$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status = 'failed', error = 'no_answer' WHERE status = 'sent' AND next_at <= %d AND sends >= %d", $now, $max_sends ) );
 		$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status = 'pending' WHERE status = 'sent' AND next_at <= %d", $now ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE status = 'gone' AND next_at <= %d", $now ) );
 	}
 
 	/**
@@ -226,6 +242,7 @@ final class Queue {
 			'failed'  => 0,
 			'legacy'  => 0,
 			'no_text' => 0,
+			'gone'    => 0,
 		);
 		foreach ( (array) $wpdb->get_results( "SELECT status, COUNT(*) n FROM {$table} GROUP BY status" ) as $row ) {
 			$counts[ $row->status ] = (int) $row->n;

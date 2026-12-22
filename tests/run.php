@@ -57,7 +57,7 @@ final class T {
 		self::$ids   = array();
 		self::$calls = array();
 		$wpdb->query( 'TRUNCATE ' . Queue::table() );
-		foreach ( array( Settings::STATE, Settings::AUTO, Settings::MODE, 'altly_cron_late' ) as $option ) {
+		foreach ( array( Settings::STATE, Settings::AUTO, Settings::MODE) as $option ) {
 			delete_option( $option );
 		}
 		Credentials::store( 'test-key-1234567890' );
@@ -130,6 +130,7 @@ final class T {
 add_filter( 'pre_http_request', array( 'T', 'http' ), 1, 3 );
 add_filter( 'altly/site/is_copy', '__return_false', 1 );
 wp_set_current_user( get_users( array( 'role' => 'administrator', 'number' => 1 ) )[0]->ID );
+global $wpdb;
 $saved_key = get_option( Credentials::OPTION, null );
 Upgrade::maybe_run( true );
 
@@ -141,7 +142,9 @@ T::is( 0, count( T::$calls ), 'an upload makes no request to Altly' );
 T::is( true, (bool) wp_next_scheduled( Schedule::SOON_HOOK ), 'an upload plans a run' );
 do_action( Schedule::SOON_HOOK );
 T::is( 'sent', T::row( $id ), 'the scheduled run sends it' );
-$body = end( T::$calls )[2]['body'];
+$body = array_values( array_filter( T::$calls, static function ( $c ) {
+	return '/queue' === $c[1];
+} ) )[0][2]['body'];
 T::is( true, false !== strpos( $body, 'name="platform_id"' . "\r\n\r\n" . Plugin::site_host() ), 'under this site\'s own name' );
 T::is( true, strlen( $body ) < filesize( get_attached_file( $id ) ) + 2000, 'not larger than the original' );
 T::result( $id, "A dog's \"red\" ball \\ <script>x</script>" );
@@ -272,6 +275,57 @@ Worker::run( 5 );
 T::is( 'no_file', Queue::get( $gone )->error, 'a missing file is reported' );
 wp_delete_attachment( $gone, true );
 T::is( null, T::row( $gone ), 'a deleted image leaves the list' );
+$gone = T::image( 'soon-gone.jpg' );
+Worker::run( 5 );
+T::result( $gone, 'Too late' );
+wp_delete_attachment( $gone, true );
+Worker::run( 5, true );
+T::is( array( null, 0 ), array( T::row( $gone ), count( T::$api['results'] ) ), 'the result of an image deleted meanwhile is cleared at Altly' );
+
+// ── Two WordPress sites on one address and key ──────────────────────────────
+T::reset();
+$mine = T::image( 'mine.jpg' );
+Worker::run( 5 );
+for ( $i = 0; $i < 3; $i++ ) {
+	T::$api['results'][] = array( 'id' => 10 + $i, 'wp_attachment_id' => 900000 + $i, 'alt_text' => 'Theirs', 'file_name' => 'theirs.jpg', '_site' => Plugin::site_host() );
+}
+T::result( $mine, 'Mine' );
+Worker::run( 5, true );
+T::is( 'Mine', get_post_meta( $mine, '_wp_attachment_image_alt', true ), 'our own result is found behind somebody else\'s' );
+T::is( 3, count( T::$api['results'] ), 'and theirs stay at Altly for them' );
+T::result( $mine, 'No name', array( 'file_name' => null ) );
+delete_post_meta( $mine, '_wp_attachment_image_alt' );
+Queue::add( $mine );
+Worker::run( 5, true );
+T::is( '', get_post_meta( $mine, '_wp_attachment_image_alt', true ), 'a result without a file name is not trusted' );
+
+// ── A copy that nothing marks as one ────────────────────────────────────────
+T::reset();
+$id = T::image();
+Worker::run( 5 );
+$id = T::image();
+T::$calls = array();
+$elsewhere = static function () {
+	return 'https://staging.example.org';
+};
+add_filter( 'home_url', $elsewhere );
+T::is( 'moved', Worker::run( 5 )['result'], 'a site whose address changed pauses' );
+T::is( 0, count( T::$calls ), 'and contacts nobody' );
+T::is( array( 'moved' ), wp_list_pluck( Status::notices(), 'code' ), 'and says so' );
+Settings::update_state( array( 'host' => Plugin::site_host() ) );
+T::is( 'done', Worker::run( 5 )['result'], 'until somebody confirms the new address' );
+remove_filter( 'home_url', $elsewhere );
+
+// ── Other formats, and a lost table ─────────────────────────────────────────
+T::reset();
+T::image( 'x.jpg', 50, 50, 'image/webp' );
+T::is( array( 'unsupported' ), wp_list_pluck( Status::notices(), 'code' ), 'an upload Altly cannot read is mentioned' );
+T::reset();
+$wpdb->query( 'DROP TABLE ' . Queue::table() );
+$wpdb->suppress_errors( true );
+$id = T::image();
+$wpdb->suppress_errors( false );
+T::is( 'pending', T::row( $id ), 'a lost table is created again and the upload is kept' );
 
 // ── Copies of a live site ───────────────────────────────────────────────────
 T::reset();
@@ -315,7 +369,7 @@ $done = Recovery::run( false );
 T::is( array( 1, 2 ), array( $done['collected'], $done['to_send'] ), 'the recovery does what the preview said' );
 T::is( 'First', get_post_meta( $old[0], '_wp_attachment_image_alt', true ), 'text already paid for is collected' );
 T::is( '', get_post_meta( $old[1], '_wp_attachment_image_alt', true ), 'another site\'s text is not used' );
-T::is( 1, count( T::$api['results'] ), 'and is left at Altly for its own site' );
+T::is( 2, count( T::$api['results'] ), 'and is left at Altly for its own site, like a result we do not need ourselves' );
 T::is( 'By hand', get_post_meta( $told, '_wp_attachment_image_alt', true ), 'text by a person is kept' );
 $again = Recovery::run( false );
 T::is( array( 0, 0 ), array( $again['collected'], $again['to_send'] ), 'a second recovery does nothing' );
@@ -386,7 +440,7 @@ if ( function_exists( 'wp_get_ability' ) ) {
 
 // ── Removing generated text ─────────────────────────────────────────────────
 T::reset();
-$others = Images::clear_generated( true );
+$others = Images::clear_generated( true )['count'];
 $auto   = T::image( 'a.jpg' );
 $edited = T::image( 'b.jpg' );
 $human  = T::image( 'c.jpg' );
@@ -395,7 +449,7 @@ T::result( $auto, 'Auto' );
 T::result( $edited, 'Auto two' );
 Worker::run( 5, true );
 update_post_meta( $edited, '_wp_attachment_image_alt', 'Auto two, corrected' );
-T::is( $others + 1, Images::clear_generated( true ), 'only unedited text by Altly counts' );
+T::is( $others + 1, Images::clear_generated( true )['count'], 'only unedited text by Altly counts' );
 Images::clear_generated( false );
 T::is( array( '', 'Auto two, corrected', 'Human' ), array( get_post_meta( $auto, '_wp_attachment_image_alt', true ), get_post_meta( $edited, '_wp_attachment_image_alt', true ), get_post_meta( $human, '_wp_attachment_image_alt', true ) ), 'and only that is removed' );
 
@@ -411,6 +465,21 @@ if ( ! function_exists( 'fastcgi_finish_request' ) && ! function_exists( 'litesp
 	Worker::rescue();
 	T::is( 'sent', T::row( $id ), 'an administration request does the work instead' );
 	T::is( true, T::$api['finished_first'], 'after the page has been delivered' );
+	// Cron stays dead: the next uploads must be helped as well, not only the first.
+	for ( $i = 0; $i < 3; $i++ ) {
+		$next = T::image( "later$i.jpg" );
+		$cron = _get_cron_array();
+		foreach ( $cron as $time => $events ) {
+			if ( isset( $events[ Schedule::SOON_HOOK ] ) ) {
+				$cron[ time() - 1200 - $i ][ Schedule::SOON_HOOK ] = $events[ Schedule::SOON_HOOK ];
+				unset( $cron[ $time ][ Schedule::SOON_HOOK ] );
+			}
+		}
+		_set_cron_array( array_filter( $cron ) );
+		Schedule::soon( 30 );
+		Worker::rescue();
+		T::is( 'sent', T::row( $next ), 'and again for upload ' . ( $i + 2 ) );
+	}
 }
 
 // ── Done ────────────────────────────────────────────────────────────────────

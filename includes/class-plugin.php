@@ -69,7 +69,14 @@ final class Plugin {
 	 * @param int $attachment_id Attachment id.
 	 */
 	public static function on_new_attachment( $attachment_id ) {
-		if ( ! self::is_supported( $attachment_id ) || ! Settings::auto_generate() ) {
+		if ( ! Settings::auto_generate() ) {
+			return;
+		}
+		if ( ! self::is_supported( $attachment_id ) ) {
+			// Say so in wp-admin, but write at most once a day.
+			if ( 0 === strpos( (string) get_post_mime_type( $attachment_id ), 'image/' ) && Settings::state()['unsupported_at'] < time() - DAY_IN_SECONDS ) {
+				Settings::update_state( array( 'unsupported_at' => time() ) );
+			}
 			return;
 		}
 		/**
@@ -95,7 +102,20 @@ final class Plugin {
 	 * @param int $attachment_id Attachment id.
 	 */
 	public static function on_deleted_attachment( $attachment_id ) {
-		if ( Upgrade::is_current() ) {
+		if ( ! Upgrade::is_current() ) {
+			return;
+		}
+		$row = Queue::get( $attachment_id );
+		if ( $row && 'sent' === $row->status ) {
+			// Remember it, so that its result can be cleared at Altly when it comes.
+			Queue::update(
+				$attachment_id,
+				array(
+					'status'  => 'gone',
+					'next_at' => time() + WEEK_IN_SECONDS,
+				)
+			);
+		} elseif ( $row ) {
 			Queue::remove( $attachment_id );
 		}
 	}
@@ -116,6 +136,15 @@ final class Plugin {
 	 */
 	public static function site_host() {
 		return (string) wp_parse_url( home_url(), PHP_URL_HOST );
+	}
+
+	/**
+	 * Has the site's address changed since Altly last worked here? That is how a copy
+	 * looks when nothing else marks it as one. A person confirms a real move.
+	 */
+	public static function has_moved() {
+		$known = Settings::state()['host'];
+		return '' !== $known && preg_replace( '/^www\\./', '', $known ) !== preg_replace( '/^www\\./', '', self::site_host() );
 	}
 
 	/**

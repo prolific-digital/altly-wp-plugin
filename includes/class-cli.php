@@ -82,7 +82,7 @@ final class Cli {
 			}
 		} while ( isset( $assoc_args['until-done'] ) && 'done' === $summary['result'] && $summary['sent'] );
 		$line = sprintf( '%s. Sent %d, saved %d, skipped %d, failed %d.', ucfirst( str_replace( '_', ' ', $summary['result'] ) ), $total['sent'], $total['saved'], $total['skipped'], $total['failed'] );
-		$bad  = in_array( $summary['result'], array( 'no_key', 'copy' ), true ) || Settings::state()['problem'];
+		$bad  = in_array( $summary['result'], array( 'no_key', 'copy', 'moved' ), true ) || Settings::state()['problem'];
 		$bad ? \WP_CLI::warning( $line . ' ' . implode( ' ', wp_list_pluck( Status::notices(), 'text' ) ) ) : \WP_CLI::success( $line );
 	}
 
@@ -161,6 +161,17 @@ final class Cli {
 		}
 		Upgrade::maybe_run( true );
 		Upgrade::is_current() ? \WP_CLI::success( 'Data is up to date.' ) : \WP_CLI::error( 'The Altly table could not be created.' );
+	}
+
+	/**
+	 * Confirm that this site's new address is the live one, after a move.
+	 *
+	 * @subcommand confirm-address
+	 */
+	public function confirm_address() {
+		Settings::update_state( array( 'host' => Plugin::site_host() ) );
+		Schedule::soon( 5 );
+		\WP_CLI::success( 'Altly works for ' . Plugin::site_host() . ' from now on.' );
 	}
 
 	/**
