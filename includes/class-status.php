@@ -49,7 +49,11 @@ final class Status {
 		$state   = Settings::state();
 		$notices = array();
 		$add     = static function ( $code, $level, $text ) use ( &$notices ) {
-			$notices[] = compact( 'code', 'level', 'text' );
+			$notices[] = array(
+				'code'  => $code,
+				'level' => $level,
+				'text'  => $text,
+			);
 		};
 
 		if ( ! Upgrade::is_current() ) {
