@@ -1,0 +1,21 @@
+.altly { max-width: 960px; }
+.altly section { margin: 24px 0; padding: 4px 20px 20px; background: #fff; border: 1px solid #c3c4c7; }
+.altly-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 0 0 16px; }
+.altly-stats dt { color: #50575e; }
+.altly-stats dd { margin: 4px 0 0; font-size: 24px; line-height: 1.2; }
+.altly-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.altly-confirm { flex-basis: 100%; padding: 8px 12px; border-left: 4px solid #dba617; background: #fcf9e8; }
+.altly-confirm p { margin: 0 0 8px; }
+.altly fieldset { margin: 20px 0; }
+.altly legend { margin-bottom: 6px; font-weight: 600; }
+.altly fieldset label { display: block; padding: 5px 0; }
+.altly-error { color: #b32d2e; font-weight: 600; }
+.wp-core-ui .altly-danger { border-color: #b32d2e; background: #b32d2e; color: #fff; }
+.wp-core-ui .altly-danger:hover, .wp-core-ui .altly-danger:focus { border-color: #8a2424; background: #8a2424; color: #fff; }
+.altly-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px; margin: 0 0 20px; }
+.altly-grid li { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin: 0; overflow-wrap: anywhere; }
+.altly-grid img { width: 100%; height: 150px; object-fit: contain; background: #f0f0f1; }
+.altly-grid a { padding: 4px 0; }
+.altly-status { color: #50575e; }
+.altly-status-failed, .altly-status-no_text { color: #b32d2e; }
+.altly h2:focus { outline: 2px solid #2271b1; outline-offset: 2px; }

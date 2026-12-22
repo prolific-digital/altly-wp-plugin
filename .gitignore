@@ -1,11 +1,8 @@
 node_modules
-.DS_Store
-.env.*
+vendor
+build
+dist
 *.zip
-/altly
-build/*
-e2e/.artifacts/
-e2e/fixtures/
-test-results/
-playwright-report/
-.playwright/
+.DS_Store
+.env
+.env.*

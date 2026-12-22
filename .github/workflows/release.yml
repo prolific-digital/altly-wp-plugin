@@ -1,35 +1,33 @@
-name: Build & Release Plugin
-
-on:
-  push:
-    tags:
-      - "v*.*.*" # Trigger on version tags (e.g., v1.0.0)
-
+# A version tag builds altly.zip and prepares a DRAFT release. A person publishes it:
+# client sites install published releases by themselves.
+name: Release
+on: { push: { tags: ["v*"] } }
+permissions: { contents: read }
 jobs:
   release:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write # required for softprops/action-gh-release to create the release
-
+    timeout-minutes: 15
+    permissions: { contents: write }
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22" # or your preferred version
-
-      - name: Install Dependencies
-        run: yarn install
-
-      - name: Build and Package Plugin
-        run: yarn zip
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          name: Altly ${{ github.ref_name }}
-          draft: false
-          prerelease: false
-          files: altly.zip
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - name: The tag, header, constant, readme and package must agree
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -qE "^ \* Version: +$v$" altly.php
+          grep -qF "define( 'ALTLY_VERSION', '$v' );" altly.php
+          grep -qx "Stable tag: $v" readme.txt
+          test "$(node -p 'require("./package.json").version')" = "$v"
+          grep -qE "^## \[$v\]" CHANGELOG.md
+          git fetch -q origin main && git merge-base --is-ancestor HEAD origin/main
+      - run: npm ci --ignore-scripts && node node_modules/esbuild/install.js && npm run build
+      - run: scripts/package.sh dist
+      - name: Create a draft release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" 'index($0,"## ["v"]")==1{on=1;next} on&&/^## \[/{exit} on' CHANGELOG.md > notes.md
+          printf '\nSHA-256 of altly.zip: `%s`\n' "$(sha256sum dist/altly.zip | cut -d' ' -f1)" >> notes.md
+          gh release create "$GITHUB_REF_NAME" dist/altly.zip -R "$GITHUB_REPOSITORY" --draft --verify-tag --title "Altly $v" --notes-file notes.md
