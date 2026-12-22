@@ -354,6 +354,7 @@ T::$api['results'][] = array( 'id' => 50, 'wp_attachment_id' => $moving, 'alt_te
 Worker::run( 5, true );
 T::is( 'Moved', get_post_meta( $moving, '_wp_attachment_image_alt', true ), 'and still collects what was on its way under the old one' );
 remove_filter( 'alloptions', $raw_home );
+wp_cache_delete( 'alloptions', 'options' ); // WordPress cached the pretended address.
 remove_filter( 'pre_option_home', $staging );
 T::reset();
 Worker::run( 5, true );
