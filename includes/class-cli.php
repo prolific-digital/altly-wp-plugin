@@ -169,7 +169,7 @@ final class Cli {
 	 * @subcommand confirm-address
 	 */
 	public function confirm_address() {
-		Settings::update_state( array( 'host' => Plugin::site_host() ) );
+		Plugin::adopt_address();
 		Schedule::soon( 5 );
 		\WP_CLI::success( 'Altly works for ' . Plugin::site_host() . ' from now on.' );
 	}

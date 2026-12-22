@@ -57,8 +57,12 @@ final class Schedule {
 	 * past when nothing runs it. Reads the autoloaded schedule; no query.
 	 */
 	public static function is_stalled() {
+		$state  = Settings::state();
 		$hourly = wp_next_scheduled( self::HOURLY_HOOK );
-		return ( $hourly && $hourly < time() - 3 * HOUR_IN_SECONDS ) || self::overdue() > HOUR_IN_SECONDS;
+		// Runs from a system cron job ("wp altly run") are fine; runs that had to stand
+		// in for WP-Cron are not.
+		$working = $state['last_run'] > time() - 3 * HOUR_IN_SECONDS && $state['rescued_at'] < time() - DAY_IN_SECONDS;
+		return ( $hourly && $hourly < time() - 3 * HOUR_IN_SECONDS && ! $working ) || self::overdue() > HOUR_IN_SECONDS;
 	}
 
 	/**

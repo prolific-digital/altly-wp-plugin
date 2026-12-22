@@ -71,7 +71,12 @@ final class Settings {
 				'key'            => '', // Fingerprint of the key the state belongs to.
 				'failed'         => 0,
 				'legacy'         => 0,
-				'host'           => '', // Address of the live site; see Plugin::has_moved().
+				'host'           => '', // This site's name at Altly; see Plugin::site_host().
+				'old_host'       => '',
+				'address'        => '', // Stored address when Altly last worked; see Plugin::has_moved().
+				'cursor'         => 0,  // Results up to here are not ours.
+				'full_pass'      => 0,  // When results were last read from the start.
+				'rescued_at'     => 0,  // Last run that stood in for WP-Cron.
 				'credits_at'     => 0,
 				'unsupported_at' => 0, // Last upload in a format Altly cannot read.
 			),

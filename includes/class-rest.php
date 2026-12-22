@@ -233,7 +233,7 @@ final class Rest {
 			Settings::set_auto_generate( $request['auto'] );
 		}
 		if ( $request['confirm_address'] ) {
-			Settings::update_state( array( 'host' => Plugin::site_host() ) );
+			Plugin::adopt_address();
 			Schedule::soon( 5 );
 		}
 		$new_key = trim( (string) $request['key'] );
@@ -281,11 +281,11 @@ final class Rest {
 				'paused_until' => 0,
 				'failures'     => 0,
 				'last_ok'      => time(),
-				'host'         => Plugin::site_host(),
 				'credits_at'   => time(),
 				'credits'      => isset( $answer['body']['data']['credits'] ) ? (int) $answer['body']['data']['credits'] : null,
 			)
 		);
+		Plugin::adopt_address();
 		Schedule::soon( 5 );
 		return true;
 	}

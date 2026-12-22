@@ -305,16 +305,56 @@ $id = T::image();
 Worker::run( 5 );
 $id = T::image();
 T::$calls = array();
-$elsewhere = static function () {
-	return 'https://staging.example.org';
-};
-add_filter( 'home_url', $elsewhere );
+add_filter( 'home_url', $other_domain = static function () {
+	return 'https://fr.example.org';
+} );
+$name = Plugin::site_host();
+T::is( 'done', Worker::run( 5 )['result'], 'another domain in one request (translation plugins) changes nothing' );
+T::is( (string) wp_parse_url( get_option( 'home' ), PHP_URL_HOST ), $name, 'and the name used at Altly stays the same' );
+remove_filter( 'home_url', $other_domain );
+$old_name = Plugin::site_host();
+$moving   = T::image( 'moving.jpg' );
+Worker::run( 5 );
+T::$calls = array();
+add_filter( 'alloptions', $raw_home = static function ( $all ) {
+	$all['home'] = 'https://www.staging.example.org/copy/';
+	return $all;
+} );
+add_filter( 'pre_option_home', $staging = static function () {
+	return 'https://www.staging.example.org/copy';
+} );
+T::is( 'staging.example.org/copy', Plugin::stored_address(), 'the stored address is compared without protocol and www, with its folder' );
 T::is( 'moved', Worker::run( 5 )['result'], 'a site whose address changed pauses' );
 T::is( 0, count( T::$calls ), 'and contacts nobody' );
 T::is( array( 'moved' ), wp_list_pluck( Status::notices(), 'code' ), 'and says so' );
-Settings::update_state( array( 'host' => Plugin::site_host() ) );
-T::is( 'done', Worker::run( 5 )['result'], 'until somebody confirms the new address' );
-remove_filter( 'home_url', $elsewhere );
+T::is( true, is_wp_error( Recovery::run( false ) ), 'and does not recover either' );
+Plugin::adopt_address();
+T::is( 'www.staging.example.org', Plugin::site_host(), 'a confirmed move uses the new name' );
+T::$api['results'][] = array( 'id' => 50, 'wp_attachment_id' => $moving, 'alt_text' => 'Moved', 'file_name' => wp_basename( get_attached_file( $moving ) ), '_site' => $old_name );
+Worker::run( 5, true );
+T::is( 'Moved', get_post_meta( $moving, '_wp_attachment_image_alt', true ), 'and still collects what was on its way under the old one' );
+remove_filter( 'alloptions', $raw_home );
+remove_filter( 'pre_option_home', $staging );
+
+// ── A pile of results that belong to others ─────────────────────────────────
+T::reset();
+for ( $i = 1; $i <= 300; $i++ ) {
+	T::$api['results'][] = array( 'id' => $i, 'wp_attachment_id' => 900000 + $i, 'alt_text' => 'x', 'file_name' => 'x.jpg', '_site' => Plugin::site_host() );
+}
+$a = T::image( 'behind.jpg' );
+Worker::run( 5, true );
+T::is( 300, (int) Settings::state()['cursor'], 'foreign results are remembered as such' );
+T::$calls = array();
+T::result( $a, 'Found', array( 'id' => 301 ) );
+Worker::run( 5, true );
+T::is( true, false !== strpos( T::$calls[0][1], 'after=300' ), 'and not read again every time' );
+T::is( 'Found', get_post_meta( $a, '_wp_attachment_image_alt', true ), 'our result behind them is found' );
+$b = T::image( 'again.jpg' );
+T::$api['queue'] = array( 200, array( 'success' => true, 'cached' => true ) );
+Worker::run( 5 );
+T::result( $b, 'Older number', array( 'id' => 5 ) );
+Worker::run( 5, true );
+T::is( 'Older number', get_post_meta( $b, '_wp_attachment_image_alt', true ), 'a result that comes back under an old number is found as well' );
 
 // ── Other formats, and a lost table ─────────────────────────────────────────
 T::reset();
@@ -358,7 +398,7 @@ T::is( 0, T::sent(), 'nothing is sent, and no credits are spent, without a decis
 T::is( array( 'legacy' ), wp_list_pluck( Status::notices(), 'code' ), 'but wp-admin says so' );
 T::is( 'off', in_array( wp_load_alloptions(), array( null ), true ) ? 'on' : ( isset( wp_load_alloptions()[ Credentials::OPTION ] ) ? 'on' : 'off' ), 'the API key is not autoloaded' );
 
-T::result( $old[0], 'First', array( '_site' => 'sandbox', 'file_name' => 'one-1024x576.jpg' ) );
+T::result( $old[0], 'First', array( '_site' => 'sandbox', 'file_name' => preg_replace( '/\.jpg$/', '-1024x576.jpg', wp_basename( get_attached_file( $old[0] ) ) ) ) );
 T::result( $old[1], 'Another site', array( '_site' => 'sandbox', 'file_name' => 'elsewhere.jpg' ) );
 T::result( $told, 'Machine', array( '_site' => 'sandbox' ) );
 $plan = Recovery::run( true );
@@ -458,6 +498,16 @@ T::reset();
 $id = T::image();
 Settings::update_state( array( 'due_at' => time() - 2 * HOUR_IN_SECONDS ) );
 T::is( array( 'cron' ), wp_list_pluck( Status::notices(), 'code' ), 'broken scheduling is shown in wp-admin' );
+wp_clear_scheduled_hook( Schedule::HOURLY_HOOK );
+wp_schedule_event( time() - 5 * HOUR_IN_SECONDS, 'hourly', Schedule::HOURLY_HOOK );
+Settings::update_state( array( 'due_at' => 0, 'last_run' => time() - 60 ) );
+T::is( array(), Status::notices(), 'but not when a system cron job does the work' );
+Settings::update_state( array( 'last_run' => time() - DAY_IN_SECONDS ) );
+T::is( array( 'cron' ), wp_list_pluck( Status::notices(), 'code' ), 'and again when nothing does' );
+wp_clear_scheduled_hook( Schedule::HOURLY_HOOK );
+Schedule::ensure_hourly();
+Settings::update_state( array( 'due_at' => time() - 2 * HOUR_IN_SECONDS ) );
+
 if ( ! function_exists( 'fastcgi_finish_request' ) && ! function_exists( 'litespeed_finish_request' ) ) {
 	function litespeed_finish_request() {
 		T::$api['finished_first'] = 0 === count( T::$calls );

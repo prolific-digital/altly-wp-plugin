@@ -73,6 +73,10 @@ final class Worker {
 		} elseif ( ! $force && $state['paused_until'] > time() ) {
 			return self::finish( $summary, 'paused' );
 		}
+		if ( '' === $state['address'] ) {
+			Plugin::adopt_address();
+			$state = Settings::state();
+		}
 		if ( ! self::lock() ) {
 			$summary['result'] = 'busy';
 			return $summary;
@@ -84,7 +88,8 @@ final class Worker {
 			$ok       = true;
 			// Collect while something is outstanding, and once a day regardless.
 			if ( $force || $counts['sent'] || $counts['legacy'] || $state['last_ok'] < time() - DAY_IN_SECONDS ) {
-				$ok = self::collect( $summary, $deadline );
+				// At most half the time, so that a pile of results cannot stop sending.
+				$ok = self::collect( $summary, microtime( true ) + $seconds / 2 );
 			}
 			Queue::expire_sent( self::MAX_SENDS );
 			if ( $ok ) {
@@ -141,6 +146,10 @@ final class Worker {
 					)
 				);
 				++$summary['sent'];
+				if ( ! empty( $answer['body']['cached'] ) ) {
+					// Altly already had the text and offers it again under its old number.
+					Settings::update_state( array( 'full_pass' => 0 ) );
+				}
 				/**
 				 * An image was sent to Altly.
 				 *
@@ -184,13 +193,50 @@ final class Worker {
 	 * @return bool False when Altly could not be reached.
 	 */
 	private static function collect( array &$summary, $deadline ) {
-		$host  = Plugin::site_host();
-		$after = 0;
+		$state = Settings::state();
+		// Normally start after the results known to belong to others. Once a day, and
+		// when an image was sent again, start over: old results can come back.
+		$from_start = $state['full_pass'] < time() - DAY_IN_SECONDS;
+		$cursor     = $from_start ? 0 : (int) $state['cursor'];
+		$all_seen   = self::collect_from( Plugin::site_host(), $cursor, $summary, $deadline );
+		if ( null === $all_seen ) {
+			return false;
+		}
+		if ( '' !== $state['old_host'] ) {
+			$ignored = 0;
+			self::collect_from( $state['old_host'], $ignored, $summary, $deadline );
+			if ( ! Queue::counts()['sent'] ) {
+				Settings::update_state( array( 'old_host' => '' ) );
+			}
+		}
+		if ( (int) $state['cursor'] !== $cursor || ( $from_start && $all_seen ) ) {
+			Settings::update_state(
+				array(
+					'cursor'    => $cursor,
+					'full_pass' => $from_start && $all_seen ? time() : $state['full_pass'],
+				)
+			);
+		}
+		return true;
+	}
+
+	/**
+	 * Read results stored under one site name.
+	 *
+	 * @param string $host     Site name at Altly.
+	 * @param int    $cursor   Start after this id. Moves past results that are not ours.
+	 * @param array  $summary  Running totals.
+	 * @param float  $deadline When to stop.
+	 * @return bool|null True when everything was read, null when Altly did not answer.
+	 */
+	private static function collect_from( $host, &$cursor, array &$summary, $deadline ) {
+		$after   = $cursor;
+		$advance = true;
 		while ( microtime( true ) < $deadline ) {
 			$answer = Api::results( $host, $after );
 			if ( 200 !== $answer['status'] || ! isset( $answer['body']['results'] ) || ! is_array( $answer['body']['results'] ) ) {
 				self::contact_failed( $answer );
-				return false;
+				return null;
 			}
 			self::contact_ok();
 			$rows = array_values( array_filter( $answer['body']['results'], 'is_array' ) );
@@ -198,22 +244,27 @@ final class Worker {
 			$last = $after;
 			foreach ( $rows as $row ) {
 				$last = max( $last, isset( $row['id'] ) ? (int) $row['id'] : 0 );
-				if ( self::use_result( $row, $summary ) ) {
+				$used = self::use_result( $row, $summary );
+				if ( $used ) {
 					$done[] = $row;
+				} elseif ( null === $used ) {
+					$advance = false; // Ours, but it could not be saved: come back to it.
 				}
 			}
 			// Saved first, acknowledged second: a crash in between only repeats work.
-			if ( $done ) {
-				Api::acknowledge( $host, $done );
+			if ( $done && 200 !== Api::acknowledge( $host, $done )['status'] ) {
+				$advance = false;
 			}
-			// Results that are not ours stay at Altly, so step past them. A page number
-			// that does not advance would mean a broken answer.
+			if ( $advance ) {
+				$cursor = $last;
+			}
+			// An id that does not advance would mean a broken answer.
 			if ( ! $rows || $last <= $after ) {
 				return true;
 			}
 			$after = $last;
 		}
-		return true;
+		return false;
 	}
 
 	/**
@@ -221,7 +272,7 @@ final class Worker {
 	 *
 	 * @param array $row     Result from Altly.
 	 * @param array $summary Running totals.
-	 * @return bool True when Altly does not need to offer it again.
+	 * @return bool|null True: dealt with. False: not ours. Null: ours, try again later.
 	 */
 	public static function use_result( array $row, array &$summary ) {
 		$id    = isset( $row['wp_attachment_id'] ) ? (int) $row['wp_attachment_id'] : 0;
@@ -257,7 +308,7 @@ final class Worker {
 				);
 				return true;
 			default:
-				return false; // Could not write; try again next time.
+				return null;
 		}
 	}
 
@@ -370,7 +421,6 @@ final class Worker {
 				'problem_at'   => 0,
 				'failures'     => 0,
 				'paused_until' => 0,
-				'host'         => Plugin::site_host(),
 			);
 			self::$answered = false;
 		}
@@ -431,7 +481,12 @@ final class Worker {
 		// Claim the work, so that parallel requests do not pile up. The planned event that
 		// nobody ran has to go: it would stop new ones from being planned.
 		wp_clear_scheduled_hook( Schedule::SOON_HOOK );
-		Settings::update_state( array( 'due_at' => time() ) );
+		Settings::update_state(
+			array(
+				'due_at'     => time(),
+				'rescued_at' => time(),
+			)
+		);
 		$finish();
 		ignore_user_abort( true );
 		self::run( 10 );

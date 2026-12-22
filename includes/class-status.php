@@ -21,9 +21,9 @@ final class Status {
 		return array(
 			'version'      => ALTLY_VERSION,
 			'data_version' => (int) get_option( Upgrade::OPTION, 0 ),
-			'site'         => Plugin::site_host(),
+			'site'         => Plugin::stored_address(),
 			'is_copy'      => Plugin::is_copy(),
-			'moved_from'   => Plugin::has_moved() ? $state['host'] : '',
+			'moved_from'   => Plugin::has_moved() ? $state['address'] : '',
 			'key'          => Credentials::describe(),
 			'auto'         => Settings::auto_generate(),
 			'mode'         => Settings::mode(),
@@ -74,7 +74,7 @@ final class Status {
 				'moved',
 				'error',
 				/* translators: 1: former address, 2: current address. */
-				sprintf( __( 'This site moved from %1$s to %2$s, so Altly is paused in case this is a copy. If this is the live site, open Altly and confirm the new address.', 'altly' ), $state['host'], Plugin::site_host() )
+				sprintf( __( 'This site moved from %1$s to %2$s, so Altly is paused in case this is a copy. If this is the live site, open Altly and confirm the new address.', 'altly' ), $state['address'], Plugin::stored_address() )
 			);
 			return $notices;
 		}

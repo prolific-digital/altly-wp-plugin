@@ -49,7 +49,7 @@ final class Recovery {
 			'credits'        => null,
 		);
 		$filled  = array();
-		$sources = array_unique( array_filter( array( Plugin::site_host(), self::OLD_SITE_NAME, strtolower( trim( $old_host ) ) ) ) );
+		$sources = array_unique( array_filter( array( Plugin::site_host(), Settings::state()['old_host'], self::OLD_SITE_NAME, strtolower( trim( $old_host ) ) ) ) );
 
 		foreach ( $sources as $source ) {
 			$after = 0;

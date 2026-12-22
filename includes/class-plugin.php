@@ -130,21 +130,54 @@ final class Plugin {
 	}
 
 	/**
-	 * The name this site is known by at Altly. Sending and collecting must use the
-	 * same value. Subsites of a subdirectory network share a host, so each needs
-	 * its own Altly key.
+	 * The name this site is known by at Altly. Once set it stays the same in every
+	 * request: home_url() can differ between a browser and cron on sites with several
+	 * domains, and results are only found under the name they were sent with.
+	 *
+	 * WordPress sites that share an address need an Altly key each.
 	 */
 	public static function site_host() {
-		return (string) wp_parse_url( home_url(), PHP_URL_HOST );
+		$known = Settings::state()['host'];
+		return '' !== $known ? $known : self::current_host();
+	}
+
+	/** Host of the site's address as configured now. */
+	private static function current_host() {
+		return (string) wp_parse_url( (string) get_option( 'home' ), PHP_URL_HOST );
 	}
 
 	/**
-	 * Has the site's address changed since Altly last worked here? That is how a copy
+	 * The address stored in the database, without protocol and "www". Unlike home_url()
+	 * it does not depend on the request, plugins or constants, but it does change when a
+	 * copy is made with the usual tools.
+	 */
+	public static function stored_address() {
+		$options = wp_load_alloptions();
+		$home    = isset( $options['home'] ) ? (string) $options['home'] : self::current_host();
+		return strtolower( preg_replace( '#^(https?:)?//(www\\.)?|/+$#i', '', $home ) );
+	}
+
+	/**
+	 * Has the stored address changed since Altly last worked here? That is how a copy
 	 * looks when nothing else marks it as one. A person confirms a real move.
 	 */
 	public static function has_moved() {
-		$known = Settings::state()['host'];
-		return '' !== $known && preg_replace( '/^www\\./', '', $known ) !== preg_replace( '/^www\\./', '', self::site_host() );
+		$known = Settings::state()['address'];
+		return '' !== $known && self::stored_address() !== $known;
+	}
+
+	/** Settle on the current address: the first time, or after a confirmed move. */
+	public static function adopt_address() {
+		$state = Settings::state();
+		$host  = self::current_host();
+		Settings::update_state(
+			array(
+				'host'     => $host,
+				'address'  => self::stored_address(),
+				// Images on their way when the site moved come back under the old name.
+				'old_host' => '' !== $state['host'] && $state['host'] !== $host ? $state['host'] : $state['old_host'],
+			)
+		);
 	}
 
 	/**
