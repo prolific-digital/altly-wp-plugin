@@ -13,9 +13,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22, cache: npm }
       - run: npm ci --ignore-scripts && node node_modules/esbuild/install.js && npm run build
-      - name: PHP 7.4 to 8.4 syntax
+      - name: PHP 7.4 to 8.5 syntax
         run: |
-          for v in 7.4 8.0 8.4; do
+          for v in 7.4 8.0 8.1 8.2 8.3 8.4 8.5; do
             docker run --rm -v "$PWD:/app:ro" -w /app "php:$v-cli" sh -c \
               'find altly.php uninstall.php includes tests build -name "*.php" -print0 | xargs -0 -n1 php -l' | grep -v '^No syntax errors' && exit 1 || true
           done
