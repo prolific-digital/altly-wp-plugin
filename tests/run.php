@@ -25,6 +25,7 @@ final class T {
 	public static $api;
 	public static $ids = array();
 	public static $failed = 0;
+	public static $real_time = false;
 	public static $passed = 0;
 
 	public static function is( $expected, $actual, $name ) {
@@ -46,6 +47,9 @@ final class T {
 		$id = wp_insert_attachment( array( 'post_mime_type' => $mime, 'post_title' => $name, 'post_status' => 'inherit' ), $file );
 		require_once ABSPATH . 'wp-admin/includes/image.php';
 		wp_update_attachment_metadata( $id, wp_generate_attachment_metadata( $id, $file ) );
+		if ( ! self::$real_time ) {
+			self::due();
+		}
 		return self::$ids[] = $id;
 	}
 
@@ -99,7 +103,12 @@ final class T {
 			$rows = array_values( array_filter( self::$api['results'], static function ( $r ) use ( $query ) {
 				return $r['_site'] === $query['platform_id'] && $r['id'] > ( isset( $query['after'] ) ? $query['after'] : 0 );
 			} ) );
-			return $answer( 200, array( 'results' => $rows, 'next_cursor' => null ) );
+			usort( $rows, static function ( $x, $y ) {
+				return $x['id'] - $y['id'];
+			} );
+			$full = count( $rows ) >= (int) $query['limit'];
+			$rows = array_slice( $rows, 0, (int) $query['limit'] );
+			return $answer( 200, array( 'results' => isset( self::$api['junk'] ) ? array_merge( array( 'junk', 7, null ), $rows ) : $rows, 'next_cursor' => $full ? end( $rows )['id'] : null ) );
 		}
 		if ( '/validate' === $path ) {
 			return 'Bearer bad-key-000000' === $args['headers']['Authorization'] ? $answer( 401, array( 'error' => 'Invalid license key.' ) ) : $answer( 200, array( 'data' => array( 'credits' => self::$api['credits'] ) ) );
@@ -122,6 +131,11 @@ final class T {
 		$row = Queue::get( $id );
 		return $row ? $row->status : null;
 	}
+	/** Everything waiting may be sent now. */
+	public static function due() {
+		global $wpdb;
+		$wpdb->query( 'UPDATE ' . Queue::table() . " SET next_at = 0 WHERE status = 'pending'" );
+	}
 	public static function resume() {
 		Settings::update_state( array( 'paused_until' => 0 ) );
 	}
@@ -140,6 +154,11 @@ $id = T::image();
 T::is( 'pending', T::row( $id ), 'an upload is put in line' );
 T::is( 0, count( T::$calls ), 'an upload makes no request to Altly' );
 T::is( true, (bool) wp_next_scheduled( Schedule::SOON_HOOK ), 'an upload plans a run' );
+T::$real_time = true;
+$fresh = T::image( 'fresh.jpg' );
+T::is( true, Queue::get( $fresh )->next_at > time() + 20, 'and leaves WordPress time to make the smaller sizes' );
+wp_delete_attachment( $fresh, true );
+T::$real_time = false;
 do_action( Schedule::SOON_HOOK );
 T::is( 'sent', T::row( $id ), 'the scheduled run sends it' );
 $body = array_values( array_filter( T::$calls, static function ( $c ) {
@@ -163,6 +182,7 @@ T::is( null, T::row( T::image( 'x.jpg', 50, 50, 'image/webp' ) ), 'unsupported t
 T::reset();
 $before_send = T::image();
 update_post_meta( $before_send, '_wp_attachment_image_alt', 'Written by Ana' );
+T::due();
 Worker::run( 5 );
 T::is( 0, T::sent(), 'an image somebody described meanwhile is not sent' );
 $after_send = T::image();
@@ -182,8 +202,7 @@ $page = wp_insert_post( array( 'post_title' => 'p', 'post_status' => 'draft' ) )
 T::$api['results'][] = array( 'id' => 900, 'wp_attachment_id' => $page, 'alt_text' => 'x', 'file_name' => 'x.jpg', '_site' => Plugin::site_host() );
 $mine = T::image( 'mine.jpg' );
 T::result( $mine, 'Wrong file', array( 'file_name' => 'somebody-elses.jpg' ) );
-T::$api['results'][] = 'junk';
-T::$api['results']   = array_filter( T::$api['results'], 'is_array' );
+T::$api['junk'] = true;
 Worker::run( 5, true );
 T::is( '', get_post_meta( $other, '_wp_attachment_image_alt', true ), 'a result for an image we did not send is ignored' );
 T::is( '', get_post_meta( $page, '_wp_attachment_image_alt', true ), 'a result for something that is not an image is ignored' );
@@ -328,6 +347,7 @@ T::is( 'moved', Worker::run( 5 )['result'], 'a site whose address changed pauses
 T::is( 0, count( T::$calls ), 'and contacts nobody' );
 T::is( array( 'moved' ), wp_list_pluck( Status::notices(), 'code' ), 'and says so' );
 T::is( true, is_wp_error( Recovery::run( false ) ), 'and does not recover either' );
+T::is( true, true === \Altly\Rest::save_key( 'fresh-key-1234567890' ) && Plugin::has_moved(), 'entering a key again does not confirm the address' );
 Plugin::adopt_address();
 T::is( 'www.staging.example.org', Plugin::site_host(), 'a confirmed move uses the new name' );
 T::$api['results'][] = array( 'id' => 50, 'wp_attachment_id' => $moving, 'alt_text' => 'Moved', 'file_name' => wp_basename( get_attached_file( $moving ) ), '_site' => $old_name );
@@ -335,6 +355,31 @@ Worker::run( 5, true );
 T::is( 'Moved', get_post_meta( $moving, '_wp_attachment_image_alt', true ), 'and still collects what was on its way under the old one' );
 remove_filter( 'alloptions', $raw_home );
 remove_filter( 'pre_option_home', $staging );
+T::reset();
+Worker::run( 5, true );
+$name = Plugin::site_host();
+add_filter( 'pre_option_home', $staging );
+T::is( true, Plugin::has_moved(), 'a copy that only changes WP_HOME pauses as well' );
+Plugin::adopt_address();
+T::is( array( false, $name ), array( Plugin::has_moved(), Plugin::site_host() ), 'an extra domain is confirmed once and keeps the name' );
+remove_filter( 'pre_option_home', $staging );
+T::is( false, Plugin::has_moved(), 'and the first domain keeps working' );
+add_filter( 'pre_option_home', $none = static function () {
+	return 'http://';
+} );
+T::is( true, '' !== Plugin::site_host(), 'a WP_HOME that is empty on the command line does not lose the name' );
+remove_filter( 'pre_option_home', $none );
+
+// ── Answers that are not Altly's, and simultaneous writes ───────────────────
+T::reset();
+$id = T::image();
+T::$api['queue'] = array( 403, array() );
+Worker::run( 5 );
+T::is( 'pending', T::row( $id ), 'a firewall in between is not held against the image' );
+Settings::state();
+$wpdb->update( $wpdb->options, array( 'option_value' => serialize( array( 'unsupported_at' => 123 ) + Settings::state() ) ), array( 'option_name' => Settings::STATE ) );
+Settings::update_state( array( 'due_at' => 5 ) );
+T::is( array( 123, 5 ), array( Settings::state()['unsupported_at'], Settings::state()['due_at'] ), 'a change made by another request meanwhile is kept' );
 
 // ── A pile of results that belong to others ─────────────────────────────────
 T::reset();
@@ -497,6 +542,8 @@ T::is( array( '', 'Auto two, corrected', 'Human' ), array( get_post_meta( $auto,
 T::reset();
 $id = T::image();
 Settings::update_state( array( 'due_at' => time() - 2 * HOUR_IN_SECONDS ) );
+T::is( array(), Status::notices(), 'a quiet site is late until the first visit: no alarm yet' );
+Settings::update_state( array( 'late_since' => time() - HOUR_IN_SECONDS ) );
 T::is( array( 'cron' ), wp_list_pluck( Status::notices(), 'code' ), 'broken scheduling is shown in wp-admin' );
 wp_clear_scheduled_hook( Schedule::HOURLY_HOOK );
 wp_schedule_event( time() - 5 * HOUR_IN_SECONDS, 'hourly', Schedule::HOURLY_HOOK );

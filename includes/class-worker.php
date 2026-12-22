@@ -125,6 +125,11 @@ final class Worker {
 				continue;
 			}
 			$file = Images::file_to_send( $id );
+			if ( '' === $file && (int) get_post_time( 'U', true, $id ) > time() - HOUR_IN_SECONDS && ! wp_get_attachment_metadata( $id ) ) {
+				// WordPress is still making the smaller sizes.
+				Queue::update( $id, array( 'next_at' => time() + 120 ) );
+				continue;
+			}
 			if ( '' === $file ) {
 				self::give_up( $id, get_attached_file( $id ) && file_exists( get_attached_file( $id ) ) ? 'too_large' : 'no_file', $summary );
 				continue;
@@ -163,9 +168,14 @@ final class Worker {
 				self::contact_failed( $answer );
 				return; // Not about this image. Leave it exactly as it was.
 			}
-			if ( $status >= 400 && $status < 500 ) {
+			if ( in_array( $status, array( 400, 413, 415 ), true ) && ! empty( $answer['body']['error'] ) ) {
 				self::give_up( $id, 413 === $status ? 'too_large' : 'refused', $summary );
 				continue;
+			}
+			if ( $status < 500 ) {
+				// Not Altly speaking, for example a firewall in between.
+				self::contact_failed( $answer );
+				return;
 			}
 			// A server error can be about this one image, so let the others go first.
 			$errors = (int) $row->errors + 1;
@@ -209,11 +219,11 @@ final class Worker {
 				Settings::update_state( array( 'old_host' => '' ) );
 			}
 		}
-		if ( (int) $state['cursor'] !== $cursor || ( $from_start && $all_seen ) ) {
+		if ( (int) $state['cursor'] !== $cursor || $from_start ) {
 			Settings::update_state(
 				array(
 					'cursor'    => $cursor,
-					'full_pass' => $from_start && $all_seen ? time() : $state['full_pass'],
+					'full_pass' => $from_start ? time() : $state['full_pass'],
 				)
 			);
 		}
@@ -278,6 +288,9 @@ final class Worker {
 		$id    = isset( $row['wp_attachment_id'] ) ? (int) $row['wp_attachment_id'] : 0;
 		$entry = $id > 0 ? Queue::get( $id ) : null;
 		if ( $entry && 'gone' === $entry->status ) {
+			if ( ! isset( $row['file_name'] ) || md5( Images::normalise_name( (string) $row['file_name'] ) ) !== $entry->error ) {
+				return false; // The same number at another site.
+			}
 			Queue::remove( $id );
 			return true;
 		}
@@ -349,9 +362,11 @@ final class Worker {
 	 * @param array $answer Answer from Api.
 	 */
 	private static function contact_failed( array $answer ) {
+		$state = Settings::state();
+		// An answer earlier in this run means Altly is there: start counting afresh.
+		$failures       = self::$answered ? 1 : min( 20, (int) $state['failures'] + 1 );
+		$first          = self::$answered || 'unreachable' !== $state['problem'];
 		self::$answered = false;
-		$state          = Settings::state();
-		$failures       = min( 20, (int) $state['failures'] + 1 );
 		$problem        = 'unreachable';
 		$wait           = min( HOUR_IN_SECONDS, 60 * pow( 2, $failures - 1 ) );
 		if ( 401 === $answer['status'] ) {
@@ -365,7 +380,7 @@ final class Worker {
 		$changes = array(
 			'failures'     => $failures,
 			'problem'      => $problem,
-			'problem_at'   => $state['problem'] === $problem ? $state['problem_at'] : time(),
+			'problem_at'   => $state['problem'] === $problem && ! ( 'unreachable' === $problem && $first ) ? $state['problem_at'] : time(),
 			'paused_until' => time() + $wait,
 		);
 		if ( isset( $answer['body']['credits'] ) ) {
@@ -409,10 +424,11 @@ final class Worker {
 			}
 		}
 		$changes = array(
-			'last_run' => $now,
-			'due_at'   => $next,
-			'failed'   => $counts['failed'] + $counts['no_text'],
-			'legacy'   => $counts['legacy'],
+			'last_run'   => $now,
+			'due_at'     => $next,
+			'late_since' => 0,
+			'failed'     => $counts['failed'] + $counts['no_text'],
+			'legacy'     => $counts['legacy'],
 		);
 		if ( self::$answered ) {
 			$changes       += array(

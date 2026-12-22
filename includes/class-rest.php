@@ -285,7 +285,9 @@ final class Rest {
 				'credits'      => isset( $answer['body']['data']['credits'] ) ? (int) $answer['body']['data']['credits'] : null,
 			)
 		);
-		Plugin::adopt_address();
+		if ( ! Plugin::has_moved() ) {
+			Plugin::adopt_address(); // On a paused site, confirming the address is a separate decision.
+		}
 		Schedule::soon( 5 );
 		return true;
 	}

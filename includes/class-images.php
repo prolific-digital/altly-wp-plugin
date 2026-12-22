@@ -153,7 +153,7 @@ final class Images {
 	 *
 	 * @param string $name File name.
 	 */
-	private static function normalise_name( $name ) {
+	public static function normalise_name( $name ) {
 		$name = strtolower( preg_replace( '/[^A-Za-z0-9._-]/', '_', $name ) );
 		$name = preg_replace( '/\.[a-z0-9]+$/', '', $name );
 		do {
@@ -193,7 +193,8 @@ final class Images {
 			}
 			++$count;
 			if ( ! $dry_run ) {
-				delete_post_meta( $row->post_id, self::ALT_META );
+				// Only this exact text: somebody may be editing it right now.
+				delete_post_meta( $row->post_id, self::ALT_META, wp_slash( $row->alt ) );
 				delete_post_meta( $row->post_id, self::GENERATED_META );
 			}
 		}

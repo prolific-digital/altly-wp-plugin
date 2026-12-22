@@ -90,7 +90,7 @@ final class Plugin {
 			return;
 		}
 		Upgrade::maybe_run();
-		if ( Queue::add( $attachment_id ) ) {
+		if ( Queue::add( $attachment_id, 30 ) ) {
 			// Leave time for WordPress to finish the image's smaller sizes.
 			Schedule::soon( 30 );
 		}
@@ -113,6 +113,7 @@ final class Plugin {
 				array(
 					'status'  => 'gone',
 					'next_at' => time() + WEEK_IN_SECONDS,
+					'error'   => md5( Images::normalise_name( wp_basename( (string) get_attached_file( $attachment_id ) ) ) ),
 				)
 			);
 		} elseif ( $row ) {
@@ -143,7 +144,9 @@ final class Plugin {
 
 	/** Host of the site's address as configured now. */
 	private static function current_host() {
-		return (string) wp_parse_url( (string) get_option( 'home' ), PHP_URL_HOST );
+		$host = (string) wp_parse_url( (string) get_option( 'home' ), PHP_URL_HOST );
+		// A WP_HOME built from the request is empty on the command line.
+		return '' !== $host ? $host : (string) strtok( self::stored_address(), '/:' );
 	}
 
 	/**
@@ -153,31 +156,42 @@ final class Plugin {
 	 */
 	public static function stored_address() {
 		$options = wp_load_alloptions();
-		$home    = isset( $options['home'] ) ? (string) $options['home'] : self::current_host();
+		$home    = isset( $options['home'] ) ? (string) $options['home'] : '';
 		return strtolower( preg_replace( '#^(https?:)?//(www\\.)?|/+$#i', '', $home ) );
 	}
 
 	/**
-	 * Has the stored address changed since Altly last worked here? That is how a copy
-	 * looks when nothing else marks it as one. A person confirms a real move.
+	 * Has the site's address changed since Altly last worked here? That is how a copy
+	 * looks when nothing else marks it as one. Two signs count: the address in the
+	 * database, and a WP_HOME that names a host nobody confirmed. A person confirms a
+	 * real move, or an extra domain, once.
 	 */
 	public static function has_moved() {
-		$known = Settings::state()['address'];
-		return '' !== $known && self::stored_address() !== $known;
+		$state = Settings::state();
+		if ( '' === $state['address'] ) {
+			return false;
+		}
+		return self::stored_address() !== $state['address'] || ! in_array( self::current_host(), (array) $state['hosts'], true );
 	}
 
-	/** Settle on the current address: the first time, or after a confirmed move. */
+	/** Settle on the current address: the first time, or after a person confirmed it. */
 	public static function adopt_address() {
 		$state = Settings::state();
 		$host  = self::current_host();
-		Settings::update_state(
-			array(
+		if ( '' === $host ) {
+			return;
+		}
+		$changes = array( 'hosts' => array_values( array_unique( array_merge( (array) $state['hosts'], array( $host ) ) ) ) );
+		if ( self::stored_address() !== $state['address'] ) {
+			$changes = array(
+				'hosts'    => array( $host ),
 				'host'     => $host,
 				'address'  => self::stored_address(),
 				// Images on their way when the site moved come back under the old name.
 				'old_host' => '' !== $state['host'] && $state['host'] !== $host ? $state['host'] : $state['old_host'],
-			)
-		);
+			);
+		}
+		Settings::update_state( $changes );
 	}
 
 	/**

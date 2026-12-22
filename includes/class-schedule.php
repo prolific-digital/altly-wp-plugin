@@ -62,7 +62,16 @@ final class Schedule {
 		// Runs from a system cron job ("wp altly run") are fine; runs that had to stand
 		// in for WP-Cron are not.
 		$working = $state['last_run'] > time() - 3 * HOUR_IN_SECONDS && $state['rescued_at'] < time() - DAY_IN_SECONDS;
-		return ( $hourly && $hourly < time() - 3 * HOUR_IN_SECONDS && ! $working ) || self::overdue() > HOUR_IN_SECONDS;
+		if ( ! ( $hourly && $hourly < time() - 3 * HOUR_IN_SECONDS && ! $working ) && self::overdue() <= HOUR_IN_SECONDS ) {
+			return false;
+		}
+		// On a quiet site everything is late until the first visitor, and this visit may
+		// be putting it right. Only a lateness that stays is a problem.
+		if ( ! $state['late_since'] ) {
+			Settings::update_state( array( 'late_since' => time() ) );
+			return false;
+		}
+		return $state['late_since'] < time() - 30 * MINUTE_IN_SECONDS;
 	}
 
 	/**

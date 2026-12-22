@@ -62,12 +62,13 @@ final class Queue {
 	 * Add one image. An image already in the list is left as it is.
 	 *
 	 * @param int $attachment_id Attachment id.
+	 * @param int $delay         Seconds before it may be sent.
 	 * @return bool True when it was added.
 	 */
-	public static function add( $attachment_id ) {
+	public static function add( $attachment_id, $delay = 0 ) {
 		global $wpdb;
 		$table = self::table();
-		$query = $wpdb->prepare( "INSERT IGNORE INTO {$table} (attachment_id, status, next_at) VALUES (%d, 'pending', %d)", $attachment_id, time() );
+		$query = $wpdb->prepare( "INSERT IGNORE INTO {$table} (attachment_id, status, next_at) VALUES (%d, 'pending', %d)", $attachment_id, time() + $delay );
 		$added = $wpdb->query( $query ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- prepared above.
 		if ( false === $added ) {
 			// The table is gone, for example after a partial restore. Create it again; if

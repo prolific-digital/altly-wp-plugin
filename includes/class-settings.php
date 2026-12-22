@@ -72,6 +72,8 @@ final class Settings {
 				'failed'         => 0,
 				'legacy'         => 0,
 				'host'           => '', // This site's name at Altly; see Plugin::site_host().
+				'hosts'          => array(), // Hosts a person or the first run settled on.
+				'late_since'     => 0,  // When scheduled tasks were first seen to be late.
 				'old_host'       => '',
 				'address'        => '', // Stored address when Altly last worked; see Plugin::has_moved().
 				'cursor'         => 0,  // Results up to here are not ours.
@@ -85,11 +87,26 @@ final class Settings {
 	}
 
 	/**
-	 * Change part of the state. Writes only when something is different.
+	 * Change part of the state. Reads the stored value first, because an upload, the
+	 * worker and the settings screen can all write at about the same time, and the
+	 * worker's cached copy may be many seconds old. Writes only real differences.
 	 *
 	 * @param array $changes Keys to change.
 	 */
 	public static function update_state( array $changes ) {
-		update_option( self::STATE, array_merge( self::state(), $changes ), true );
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- the cached copy may be stale.
+		$raw    = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::STATE ) );
+		$stored = null === $raw ? array() : maybe_unserialize( $raw );
+		$stored = is_array( $stored ) ? $stored : array();
+		$merged = array_merge( $stored, $changes );
+		if ( $merged === $stored ) {
+			return;
+		}
+		if ( get_option( self::STATE, array() ) !== $stored ) {
+			wp_cache_delete( 'alloptions', 'options' ); // Otherwise WordPress compares with the stale copy.
+			wp_cache_delete( 'notoptions', 'options' );
+		}
+		update_option( self::STATE, $merged, true );
 	}
 }

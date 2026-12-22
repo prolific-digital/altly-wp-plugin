@@ -1,0 +1,31 @@
+# Runs tests/run.php inside a real WordPress. Altly is faked; nothing is contacted.
+name: WordPress tests
+on:
+  pull_request: {}
+  push: { branches: [main] }
+permissions: { contents: read }
+jobs:
+  wordpress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      db:
+        image: mariadb:11.4
+        env: { MARIADB_ROOT_PASSWORD: root, MARIADB_DATABASE: wp }
+        ports: ["3306:3306"]
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Install WordPress
+        run: |
+          curl -fsSL -o wp.phar https://github.com/wp-cli/wp-cli/releases/download/v2.12.0/wp-cli-2.12.0.phar
+          php -m | grep -qi '^gd$' || (sudo apt-get update -q && sudo apt-get install -qy php-gd)
+          wp() { php "$PWD/wp.phar" --path=/tmp/wp "$@"; }
+          wp core download
+          wp config create --dbname=wp --dbuser=root --dbpass=root --dbhost=127.0.0.1
+          wp core install --url=http://example.test --title=T --admin_user=a --admin_password=a --admin_email=a@example.test --skip-email
+          mkdir /tmp/wp/wp-content/plugins/altly
+          cp -R altly.php uninstall.php includes tests /tmp/wp/wp-content/plugins/altly/
+          wp plugin activate altly
+      - run: ALTLY_TESTING=1 php wp.phar --path=/tmp/wp eval-file /tmp/wp/wp-content/plugins/altly/tests/run.php
