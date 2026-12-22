@@ -1,0 +1,87 @@
+<?php
+/**
+ * Small, autoloaded settings and the worker's state.
+ *
+ * @package Altly
+ */
+
+namespace Altly;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Options. Everything autoloaded here is a few bytes; the API key is not autoloaded.
+ */
+final class Settings {
+
+	const MODE  = 'altly_default_mode';
+	const AUTO  = 'altly_auto_generate';
+	const STATE = 'altly_state';
+
+	/** Speed: instant (3 credits) or relaxed (1 credit). */
+	public static function mode() {
+		return 'relaxed' === get_option( self::MODE, 'instant' ) ? 'relaxed' : 'instant';
+	}
+
+	/** Credits one image costs at the current speed. */
+	public static function cost() {
+		return 'relaxed' === self::mode() ? 1 : 3;
+	}
+
+	/**
+	 * Save the speed.
+	 *
+	 * @param string $mode instant or relaxed.
+	 */
+	public static function set_mode( $mode ) {
+		update_option( self::MODE, 'relaxed' === $mode ? 'relaxed' : 'instant', true );
+	}
+
+	/** Generate alt text for new uploads? On unless switched off. */
+	public static function auto_generate() {
+		return 'no' !== get_option( self::AUTO, 'yes' );
+	}
+
+	/**
+	 * Switch automatic generation on or off.
+	 *
+	 * @param bool $on New value.
+	 */
+	public static function set_auto_generate( $on ) {
+		update_option( self::AUTO, $on ? 'yes' : 'no', true );
+	}
+
+	/**
+	 * What the worker remembers between runs.
+	 *
+	 * @return array
+	 */
+	public static function state() {
+		$state = get_option( self::STATE, array() );
+		return array_merge(
+			array(
+				'due_at'       => 0,  // When the next run was meant to happen.
+				'last_run'     => 0,
+				'last_ok'      => 0,  // Last time Altly answered normally.
+				'paused_until' => 0,
+				'problem'      => '', // bad_key, no_credits, unreachable.
+				'problem_at'   => 0,  // When it started.
+				'failures'     => 0,  // Consecutive failed contacts.
+				'credits'      => null,
+				'key'          => '', // Fingerprint of the key the state belongs to.
+				'failed'       => 0,
+				'legacy'       => 0,
+			),
+			is_array( $state ) ? $state : array()
+		);
+	}
+
+	/**
+	 * Change part of the state. Writes only when something is different.
+	 *
+	 * @param array $changes Keys to change.
+	 */
+	public static function update_state( array $changes ) {
+		update_option( self::STATE, array_merge( self::state(), $changes ), true );
+	}
+}

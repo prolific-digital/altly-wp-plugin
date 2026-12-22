@@ -1,6 +1,25 @@
 name: CI
-on: { pull_request: {}, push: { branches: [main] } }
+on:
+  pull_request: {}
+  push: { branches: [main] }
+permissions: { contents: read }
 jobs:
-  ci:
-    uses: prolific-digital/.github/.github/workflows/wp-plugin-ci.yml@main
-    with: { slug: altly }
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts && node node_modules/esbuild/install.js && npm run build
+      - name: PHP 7.4 to 8.4 syntax
+        run: |
+          for v in 7.4 8.0 8.4; do
+            docker run --rm -v "$PWD:/app:ro" -w /app "php:$v-cli" sh -c \
+              'find altly.php uninstall.php includes tests build -name "*.php" -print0 | xargs -0 -n1 php -l' | grep -v '^No syntax errors' && exit 1 || true
+          done
+      - run: composer install --no-interaction --no-progress
+      - run: composer audit --no-dev
+      - run: composer phpcs -- -q
+      - run: scripts/package.sh dist && unzip -l dist/altly.zip

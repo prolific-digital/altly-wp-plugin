@@ -1,72 +1,66 @@
 === Altly - AI Text Generator ===
 Contributors: prolificdigital
-Tags: accessibility, alt text, AI, images, seo
-Requires at least: 6.5
-Tested up to: 7.1
-Requires PHP: 8.4
+Tags: accessibility, alt text, images, media library
+Requires at least: 6.2
+Tested up to: 7.2
+Requires PHP: 7.4
 Stable tag: 1.2.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
-Altly is a cutting-edge plugin that seamlessly integrates Altly’s AI-powered alt text generation into your WordPress website, transforming your media library into an accessibility and SEO asset.
+
+Writes alt text for new images in your media library automatically, using the Altly service.
 
 == Description ==
-Altly is a cutting-edge plugin that seamlessly integrates Altly’s AI-powered alt text generation into your WordPress website, transforming your media library into an accessibility and SEO asset. By automatically creating detailed, optimized alt text without overwriting your existing content—and allowing for manual adjustments when needed—Altly saves you time, ensures compliance with accessibility standards, and boosts your site’s search engine performance.
+
+Upload an image and Altly describes it a few minutes later. You do not need to click anything.
+
+* New JPG and PNG uploads get alt text automatically.
+* Alt text that is already there is never changed.
+* Existing images can be described in one go, after you confirm the cost in credits.
+* If Altly cannot be reached, images wait in line and nothing is lost.
+* If something needs your attention, WordPress tells you: in wp-admin and under Tools > Site Health.
+
+You need an Altly account and an API key from https://app.altly.io.
+
+= What is sent to Altly =
+
+For each JPG or PNG without alt text: the image file, its number in your media library, your site's address, and the chosen speed. Altly sends the image to an AI provider to write the text. See https://altly.ai for the terms of service.
 
 == Installation ==
-1. Upload the plugin files to the `/wp-content/plugins/altly` directory, or install the plugin through
-   the WordPress plugins screen directly.
-2. Activate the plugin through the 'Plugins' screen in WordPress.
-3. Navigate to **Media > Generate Alt Text** to enter your Altly API key.
-4. Use the dashboard to view images missing alt text, bulk generate alt text, or clear alt text as needed.
-5. Automatic updates come from the Prolific Digital license server and need no license key.
+
+1. Upload the plugin and activate it.
+2. Go to Media > Generate Alt Text and enter your API key.
+3. New images now get alt text by themselves. To describe the images you already have, choose "Describe existing images".
 
 == Frequently Asked Questions ==
-= How does this plugin generate alt text? =
-Altly sends images from your media library to an external AI service which analyzes them and returns descriptive alt text. 
-This text is then saved as the image's alt attribute.
 
-= Is my API key secure? =
-Yes. The plugin uses WordPress nonces and capability checks to ensure that API operations are performed only by authorized 
-users. However, ensure you only use API keys that are meant for public exposure.
+= Will it change alt text I wrote? =
 
-= Can I revert changes if needed? =
-Yes, you can clear all alt text via the settings page. It is recommended to back up your site before performing bulk actions.
+No. It only fills in alt text that is missing.
 
-== Screenshots ==
-1. **Dashboard View:** Displays images missing alt text along with overall stats.
-2. **Settings Page:** Allows you to configure your API key and manage alt text generation.
+= Where can I keep the API key? =
+
+On the settings screen, in wp-config.php, in Pantheon Secrets or in the server environment. See the README in the source repository.
+
+= It does not seem to work on my staging site =
+
+That is intended. A copy of your site would use your credits and collect the live site's results, so Altly stays idle on staging and development copies.
+
+= My site has almost no visitors =
+
+WordPress runs scheduled tasks when somebody visits. On a very quiet site, ask your host to run WordPress cron from the server, or run "wp altly run" on a schedule.
 
 == Changelog ==
+
 = 1.2.0 =
-* Changed: updates now come from the Prolific Digital license server instead of GitHub Releases (no license key needed).
-* Changed: plugin-update-checker is installed with Composer instead of bundled in the repository.
-* Changed: requires WordPress 6.5+ and PHP 8.4+.
-* Added: translations load from `languages/`.
-* Added: uninstalling removes the Altly settings and the sync cron event (alt text and attachment meta are kept).
-* Fixed: the build reads the public API URLs from a committed `.env.example` when no local `.env` exists.
-* Fixed: the "requires an API license key" admin notice is translatable and escaped.
-* Removed: the `ALTLY_UPDATE_REPO_URL` constant and `altly_update_repo_url` filter.
+* New uploads get alt text automatically again.
+* Images left over from older versions can be recovered.
+* Clear messages in wp-admin when something is wrong.
+* The API key no longer appears in any page.
 
-= 1.1.1 =
-* Fixed: saving a new API key now takes effect immediately — Bulk Generate and the credits check use the fresh key without needing a page reload.
-* Fixed: the low-credit notice no longer shows the "credits are exhausted" message when credits remain; it now reports the actual remaining balance.
-
-= 1.1.0 =
-* Added: self-updates via GitHub Releases (vendored Plugin Update Checker) — future releases are offered as a normal WP Dashboard update.
-* Changed: delivery is now pull-only. The plugin polls the Altly API for finished alt text ("Sync results" action + an hourly cron backstop) and writes it locally; the API no longer pushes results to your site.
-
-= 1.0.0 =
-* Initial release.
-* Generates alt text for images using an external AI API.
-* Includes bulk generation and clearing of alt text features.
-* Provides an intuitive admin interface for API key configuration.
+The full list is in CHANGELOG.md.
 
 == Upgrade Notice ==
+
 = 1.2.0 =
-Requires PHP 8.4+. Updates now come from the Prolific Digital license server.
-
-= 1.1.0 =
-This release must be installed manually (upload the zip via Plugins > Add New > Upload Plugin) — it is the first version with the self-update checker, so earlier versions cannot detect or install it automatically. Every release after this one is offered automatically.
-
-= 1.0.0 =
-Initial release. Enjoy your new AI-powered alt text generator!
+Brings back automatic alt text for new uploads. Settings and alt text are kept.

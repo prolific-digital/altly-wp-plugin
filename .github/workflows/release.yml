@@ -1,7 +1,33 @@
+# A version tag builds altly.zip and prepares a DRAFT release. A person publishes it:
+# client sites install published releases by themselves.
 name: Release
-on: { push: { tags: ['v*'] } }
-permissions: { contents: write }
+on: { push: { tags: ["v*"] } }
+permissions: { contents: read }
 jobs:
   release:
-    uses: prolific-digital/.github/.github/workflows/wp-plugin-release.yml@main
-    with: { slug: altly }
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: The tag, header, constant, readme and package must agree
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -qE "^ \* Version: +$v$" altly.php
+          grep -qF "define( 'ALTLY_VERSION', '$v' );" altly.php
+          grep -qx "Stable tag: $v" readme.txt
+          test "$(node -p 'require("./package.json").version')" = "$v"
+          grep -qE "^## \[$v\]" CHANGELOG.md
+          git fetch -q origin main && git merge-base --is-ancestor HEAD origin/main
+      - run: npm ci --ignore-scripts && node node_modules/esbuild/install.js && npm run build
+      - run: scripts/package.sh dist
+      - name: Create a draft release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" 'index($0,"## ["v"]")==1{on=1;next} on&&/^## \[/{exit} on' CHANGELOG.md > notes.md
+          printf '\nSHA-256 of altly.zip: `%s`\n' "$(sha256sum dist/altly.zip | cut -d' ' -f1)" >> notes.md
+          gh release create "$GITHUB_REF_NAME" dist/altly.zip -R "$GITHUB_REPOSITORY" --draft --verify-tag --title "Altly $v" --notes-file notes.md

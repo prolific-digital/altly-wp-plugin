@@ -1,6 +1,6 @@
 {
     "name": "prolific-digital/altly",
-    "description": "Generates detailed alt text for images in the WordPress media library using the Altly AI service.",
+    "description": "Writes alt text for images in the WordPress media library using the Altly service.",
     "type": "wordpress-plugin",
     "license": "GPL-2.0-or-later",
     "authors": [
@@ -10,7 +10,7 @@
         }
     ],
     "require": {
-        "php": ">=8.4",
+        "php": ">=7.4",
         "yahnis-elsts/plugin-update-checker": "^5.7"
     },
     "require-dev": {
@@ -20,10 +20,9 @@
         "wp-coding-standards/wpcs": "^3.1"
     },
     "config": {
-        "optimize-autoloader": true,
         "sort-packages": true,
         "platform": {
-            "php": "8.4"
+            "php": "7.4"
         },
         "allow-plugins": {
             "dealerdirect/phpcodesniffer-composer-installer": true

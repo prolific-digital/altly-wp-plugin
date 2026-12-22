@@ -1,54 +1,31 @@
 # Changelog
 
-All notable changes to this project are documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-## [Unreleased]
-
-## [1.2.0] - 2026-09-29
-
-### Changed
-- Updates now come from the Prolific Digital license server (`api.prolificdigital.io`) instead of GitHub Releases. Altly is free-tier on the license server, so no license key is needed (`PROLIFIC_LICENSE_KEY_ALTLY` / the `prolific_license_key` filter are honored if set). The release workflow still attaches `altly.zip` to GitHub Releases, so 1.1.x sites can update to 1.2.0 from GitHub.
-- plugin-update-checker is now installed with Composer (^5.7) instead of a copy bundled in the repository.
-- Requires WordPress 6.5+ and PHP 8.4+.
-- Plugin header follows the Prolific plugin standard; `ALTLY_VERSION` and `ALTLY_PLUGIN_FILE` constants added.
-- Dev dependencies bumped to clear Dependabot alerts.
+## [1.2.0] - Unreleased
 
 ### Added
-- Translations load from `languages/`.
-- `uninstall.php` removes `altly_license_key`, `altly_default_mode` and the `altly_sync_results_cron` event. Alt text and attachment meta are kept.
-- GPL-2.0 `LICENSE`, this changelog, coding-standards config and CI/release workflows that call the shared Prolific workflows.
+- New JPG and PNG uploads get alt text automatically, without anyone opening the Altly screen. Uploading does not wait for Altly.
+- Images wait in line while Altly is unreachable, busy or out of credits, and are retried with growing pauses.
+- Messages in wp-admin and Site Health when the key is refused, credits run out, Altly is unreachable, scheduled tasks do not run, or images could not be described.
+- Recovery for images sent by versions 0.0.1 and 1.1.x that never got alt text, with a preview of what it does and costs.
+- The API key can be set in wp-config.php, Pantheon Secrets or the environment.
+- WP-CLI commands (`wp altly`), abilities for the WordPress Abilities API, and documented hooks.
+- Altly stays idle on staging and development copies.
 
-### Fixed
-- The build no longer depends on a committed `.env`: it is now gitignored, and production builds fall back to the committed `.env.example` (public API URLs), so CI and release builds embed the right endpoints.
-- The "requires an API license key" admin notice is now translatable and escaped (`wp_kses` allowing only the settings link).
+### Changed
+- "Clear alt text" removes only text that Altly wrote and nobody has edited since. It used to remove all alt text on the site.
+- Results are used only when both the image number and the file name match.
+- The work list has its own database table. The Altly screen no longer loads the whole media library.
+- The smallest suitable version of an image is sent instead of the original.
+- Requires WordPress 6.2 and PHP 7.4 (was 5.6 and 7.2).
+- Updates still come from this repository's public releases. A release without its packaged zip is ignored.
 
-### Removed
-- The `ALTLY_UPDATE_REPO_URL` constant and `altly_update_repo_url` filter (GitHub update source).
-- The `yarn zip` script and the old release workflow.
+### Security
+- The API key is no longer part of the Altly screen's page source; the browser no longer contacts Altly.
+- The key is not sent after a redirect or over an unencrypted connection.
+- The bundled React and icon libraries are gone; WordPress's own are used.
+
+### Data
+- The first request after the update moves the old "queued" markers into the new table and stops loading the API key on every page. No credits are used. Preview: `wp altly upgrade --dry-run`.
 
 ## [1.1.1] - 2026-07-05
-
-### Fixed
-- Saving a new API key takes effect immediately; Bulk Generate and the credits check use the fresh key without a page reload.
-- The low-credit notice no longer shows the "credits are exhausted" message when credits remain.
-
-## [1.1.0] - 2026-07-05
-
-### Added
-- Self-updates via GitHub Releases (vendored Plugin Update Checker).
-
-### Changed
-- Delivery is pull-only: the plugin polls the Altly API for finished alt text ("Sync results" plus an hourly cron) instead of receiving pushes.
-
-## [1.0.0]
-
-### Added
-- Initial release: AI alt text generation, bulk generate and clear, API key settings screen.
-
-[Unreleased]: https://github.com/prolific-digital/altly-wp-plugin/compare/v1.2.0...HEAD
-[1.2.0]: https://github.com/prolific-digital/altly-wp-plugin/compare/v1.1.1...v1.2.0
-[1.1.1]: https://github.com/prolific-digital/altly-wp-plugin/compare/v1.1.0...v1.1.1
-[1.1.0]: https://github.com/prolific-digital/altly-wp-plugin/releases/tag/v1.1.0
+- Collects finished alt text from Altly instead of waiting for Altly to send it. Updates through GitHub releases.

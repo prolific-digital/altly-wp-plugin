@@ -1,0 +1,139 @@
+<?php
+/**
+ * Wires the plugin into WordPress.
+ *
+ * @package Altly
+ */
+
+namespace Altly;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Bootstrap. A front-end page view loads this class only: it registers callbacks,
+ * runs no query and makes no request.
+ */
+final class Plugin {
+
+	const IMAGE_TYPES = array( 'image/jpeg', 'image/png' );
+
+	/**
+	 * Register hooks.
+	 */
+	public static function boot() {
+		add_action( 'add_attachment', array( __CLASS__, 'on_new_attachment' ) );
+		add_action( 'delete_attachment', array( __CLASS__, 'on_deleted_attachment' ) );
+
+		// The hourly hook keeps its name from 1.1.x, so existing schedules carry over.
+		add_action( Schedule::HOURLY_HOOK, array( 'Altly\Worker', 'run_from_cron' ) );
+		add_action( Schedule::SOON_HOOK, array( 'Altly\Worker', 'run_from_cron' ) );
+
+		add_action( 'rest_api_init', array( 'Altly\Rest', 'register' ) );
+		add_action( 'wp_abilities_api_categories_init', array( 'Altly\Abilities', 'register_category' ) );
+		add_action( 'wp_abilities_api_init', array( 'Altly\Abilities', 'register' ) );
+
+		$is_cron = wp_doing_cron();
+		$is_cli  = defined( 'WP_CLI' ) && WP_CLI;
+
+		if ( is_admin() || $is_cron || $is_cli ) {
+			add_action( 'init', array( 'Altly\Upgrade', 'maybe_run' ), 5 );
+			require_once ALTLY_PLUGIN_DIR . 'includes/update-checker.php';
+		}
+		if ( is_admin() ) {
+			Admin::register();
+		}
+		if ( $is_cli ) {
+			\WP_CLI::add_command( 'altly', 'Altly\Cli' );
+		}
+	}
+
+	/**
+	 * Activation: tables, settings and schedule. Multisite sites that are not the
+	 * current one set themselves up on their first admin or cron request.
+	 */
+	public static function activate() {
+		Upgrade::maybe_run( true );
+	}
+
+	/**
+	 * Deactivation: stop the schedule, keep all data.
+	 */
+	public static function deactivate() {
+		Schedule::clear();
+	}
+
+	/**
+	 * A new file reached the media library. One small insert and, at most, one
+	 * schedule write. Nothing here contacts Altly, so uploads are not slowed down.
+	 *
+	 * @param int $attachment_id Attachment id.
+	 */
+	public static function on_new_attachment( $attachment_id ) {
+		if ( ! self::is_supported( $attachment_id ) || ! Settings::auto_generate() ) {
+			return;
+		}
+		/**
+		 * Whether a newly uploaded image should get alt text automatically.
+		 *
+		 * @since 1.2.0
+		 * @param bool $generate      Default true.
+		 * @param int  $attachment_id Attachment id.
+		 */
+		if ( ! apply_filters( 'altly/upload/generate', true, $attachment_id ) ) {
+			return;
+		}
+		Upgrade::maybe_run();
+		if ( Queue::add( $attachment_id ) ) {
+			// Leave time for WordPress to finish the image's smaller sizes.
+			Schedule::soon( 30 );
+		}
+	}
+
+	/**
+	 * Forget a deleted image.
+	 *
+	 * @param int $attachment_id Attachment id.
+	 */
+	public static function on_deleted_attachment( $attachment_id ) {
+		if ( Upgrade::is_current() ) {
+			Queue::remove( $attachment_id );
+		}
+	}
+
+	/**
+	 * Is this an image type Altly can describe?
+	 *
+	 * @param int $attachment_id Attachment id.
+	 */
+	public static function is_supported( $attachment_id ) {
+		return in_array( get_post_mime_type( $attachment_id ), self::IMAGE_TYPES, true );
+	}
+
+	/**
+	 * The name this site is known by at Altly. Sending and collecting must use the
+	 * same value. Subsites of a subdirectory network share a host, so each needs
+	 * its own Altly key.
+	 */
+	public static function site_host() {
+		return (string) wp_parse_url( home_url(), PHP_URL_HOST );
+	}
+
+	/**
+	 * Is this a staging or development copy? A copy of a live database carries the
+	 * live key and queue: it would spend credits and collect the live site's results.
+	 */
+	public static function is_copy() {
+		$pantheon = getenv( 'PANTHEON_ENVIRONMENT' );
+		$is_copy  = 'production' !== wp_get_environment_type() || ( $pantheon && 'live' !== $pantheon );
+		if ( defined( 'ALTLY_RUN_ON_COPY' ) && ALTLY_RUN_ON_COPY ) {
+			$is_copy = false;
+		}
+		/**
+		 * Whether this site is a copy on which Altly should stay idle.
+		 *
+		 * @since 1.2.0
+		 * @param bool $is_copy Detected value.
+		 */
+		return (bool) apply_filters( 'altly/site/is_copy', $is_copy );
+	}
+}
