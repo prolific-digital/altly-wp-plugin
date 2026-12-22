@@ -28,9 +28,36 @@ final class Worker {
 
 	/**
 	 * Cron entry point.
+	 *
+	 * Hosts that run WP-Cron from the command line, such as Pantheon, may do so only once
+	 * an hour. One batch per run would then mean 20 images an hour, and their text an hour
+	 * later. So there, and only there, keep going for a while and collect what was sent.
 	 */
 	public static function run_from_cron() {
-		self::run( self::TIME_BUDGET );
+		$summary = self::run( self::TIME_BUDGET );
+		if ( ! ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+			return;
+		}
+		/**
+		 * How long a command-line cron run may keep working, in seconds. 0 = one batch.
+		 *
+		 * @since 1.2.0
+		 * @param int $seconds Default 120.
+		 */
+		$stop = time() + (int) apply_filters( 'altly/cron/seconds', 120 );
+		$sent = $summary['sent'];
+		while ( time() < $stop && 'done' === $summary['result'] && Settings::state()['paused_until'] <= time() ) {
+			$next = Queue::next_pending_at();
+			if ( ! $next || $next > time() ) {
+				// Nothing to send now. Results of this run take well under a minute.
+				if ( ! $sent || 'relaxed' === Settings::mode() || ! Queue::counts()['sent'] ) {
+					return;
+				}
+				sleep( 10 );
+			}
+			$summary = self::run( self::TIME_BUDGET );
+			$sent   += $summary['sent'];
+		}
 	}
 
 	/**

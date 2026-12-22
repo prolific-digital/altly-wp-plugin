@@ -92,13 +92,24 @@ final class Queue {
 
 	/**
 	 * The part of a query that finds supported images without alt text.
+	 *
+	 * NOT IN, not a LEFT JOIN: while the database's statistics are out of date, for
+	 * example just after an import, MariaDB picks a join plan here that compares every
+	 * image with every meta row. With 20,000 images that took 10 seconds instead of 0.05.
+	 *
+	 * @param string $join Extra join, if any.
 	 */
-	private static function missing_sql() {
+	private static function missing_sql( $join = '' ) {
 		global $wpdb;
-		return "FROM {$wpdb->posts} p
-			LEFT JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_wp_attachment_image_alt' AND TRIM(m.meta_value) <> ''
+		return "FROM {$wpdb->posts} p {$join}
 			WHERE p.post_type = 'attachment' AND p.post_status <> 'trash'
-			AND p.post_mime_type IN ('image/jpeg','image/png') AND m.post_id IS NULL";
+			AND p.post_mime_type IN ('image/jpeg','image/png') AND p.ID NOT IN (" . self::described_sql() . ')';
+	}
+
+	/** Ids of everything that has alt text, as a subquery. */
+	public static function described_sql() {
+		global $wpdb;
+		return "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_wp_attachment_image_alt' AND TRIM(meta_value) <> ''";
 	}
 
 	/** Add every image without alt text, in one statement. Returns how many. */
@@ -140,8 +151,7 @@ final class Queue {
 	 */
 	public static function missing_page( $page, $per_page ) {
 		global $wpdb;
-		$table = self::table();
-		$sql   = str_replace( ' WHERE ', " LEFT JOIN {$table} q ON q.attachment_id = p.ID WHERE ", ' ' . preg_replace( '/\s+/', ' ', self::missing_sql() ) );
+		$sql = self::missing_sql( 'LEFT JOIN ' . self::table() . ' q ON q.attachment_id = p.ID' );
 		return $wpdb->get_results(
 			$wpdb->prepare( "SELECT p.ID, q.status, q.error {$sql} ORDER BY p.ID DESC LIMIT %d OFFSET %d", $per_page, ( $page - 1 ) * $per_page )
 		);

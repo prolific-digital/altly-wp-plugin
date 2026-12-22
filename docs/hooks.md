@@ -11,6 +11,7 @@ All hooks are available since 1.2.0 unless noted.
 | `altly/site/is_copy` | `bool $is_copy` | Correct the staging-copy detection |
 | `altly/credential` | `string $value, string $name, string $source` | Supply the API key from elsewhere |
 | `altly/http/args` | `array $args, string $path, string $method` | Adjust an outgoing request; the key is not included |
+| `altly/cron/seconds` | `int $seconds` | How long a cron run from the command line may keep working (default 120; 0 = one batch) |
 | `altly_update_repo_url` | `string $url` | Read releases from another repository (since 1.1.0) |
 
 ## Actions
